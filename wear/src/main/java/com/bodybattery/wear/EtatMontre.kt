@@ -48,6 +48,16 @@ object EtatMontre {
     @Volatile
     var dernierCanal: String = ""
 
+    /**
+     * Vrai quand Health Services signale que la montre n'est pas portée.
+     *
+     * Ce n'est pas une panne : sans contact avec la peau, il n'y a pas de
+     * fréquence cardiaque, et la jauge tourne sur le seul mouvement. L'écran le
+     * dit explicitement plutôt que d'afficher « FC -- » sans explication.
+     */
+    @Volatile
+    var montreNonPortee: Boolean = false
+
     fun majEtat(e: EtatRecu) {
         dernierEtat = e
     }

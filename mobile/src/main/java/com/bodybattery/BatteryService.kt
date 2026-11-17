@@ -280,16 +280,15 @@ class BatteryService : WearableListenerService() {
                     val liste = elements.toList()
                     val mesures = liste.filter { Protocole.estCheminMesure(it.uri.path) }
                     if (mesures.isEmpty()) {
-                        val chemins = liste.map { it.uri.path }.distinct().take(5)
-                        EtatPartage.signaler(
-                            if (chemins.isEmpty()) "aucun élément dans le Data Layer"
-                            else "aucune mesure ; chemins vus : $chemins"
-                        )
+                        // Aucune mesure en attente n'est pas une anomalie : c'est
+                        // le cas normal quand la montre passe par le Wi-Fi, qui
+                        // livre directement sans rien déposer dans le Data Layer.
+                        Log.d(TAG, "Data Layer : ${liste.size} élément(s), aucune mesure")
                         return@addOnSuccessListener
                     }
                     val traites = traiterElements(mesures, "lecture")
                     if (traites > 0) {
-                        EtatPartage.signaler("$traites mesure(s) rattrapée(s)")
+                        EtatPartage.signaler("$traites mesure(s) reçue(s) par Bluetooth")
                         repondreAMontre()
                         majNotification()
                     }

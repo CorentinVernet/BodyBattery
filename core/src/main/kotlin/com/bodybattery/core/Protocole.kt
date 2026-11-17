@@ -104,6 +104,7 @@ fun Mesure.versJson(): String {
     o.put("act", activite)
     o.put("pas", pas)
     o.put("duree", dureeS)
+    o.put("portee", montrePortee)
     if (rr.isNotEmpty()) {
         val a = JSONArray()
         rr.forEach { a.put(it) }
@@ -124,6 +125,7 @@ fun mesureDepuisJson(texte: String): Mesure? = try {
         activite = o.optDouble("act", 0.0),
         pas = o.optInt("pas", 0),
         dureeS = o.optDouble("duree", 10.0),
+        montrePortee = o.optBoolean("portee", true),
     )
 } catch (e: Exception) {
     null

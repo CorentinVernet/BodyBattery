@@ -126,6 +126,9 @@ class WatchActivity : AppCompatActivity() {
         val diagnostic = EtatMontre.dernierMessage
         tvDetail.text = when {
             !enMarche -> getString(R.string.aide_montre)
+            // Une montre non portée n'a pas de fréquence cardiaque : le dire
+            // évite de croire à une panne.
+            EtatMontre.montreNonPortee -> getString(R.string.montre_non_portee)
             diagnostic.isNotBlank() -> getString(R.string.diagnostic, envoyes, diagnostic)
             envoyes == 0L -> getString(R.string.aide_montre)
             else -> getString(R.string.paquets_envoyes, envoyes)

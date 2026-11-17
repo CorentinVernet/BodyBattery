@@ -46,6 +46,9 @@ class MoteurBodyBattery(reg: Reglages = Reglages()) {
     private var qualiteEnCours = 1.0
     private var derniereQualiteNuit = 1.0
 
+    /** Faux quand la montre n'est pas au poignet (dernière mesure reçue). */
+    private var montrePortee = true
+
     /** Température cutanée observée cette nuit et sa référence habituelle. */
     private var temperatureNuit = Double.NaN
     private var temperatureNuitRef = Double.NaN
@@ -122,6 +125,7 @@ class MoteurBodyBattery(reg: Reglages = Reglages()) {
     }
 
     private fun appliquerMesure(m: Mesure) {
+        montrePortee = m.montrePortee
         if (m.fc > 20.0) {
             fc = m.fc
             apprendreFcRepos(m.fc)
@@ -384,6 +388,7 @@ class MoteurBodyBattery(reg: Reglages = Reglages()) {
             dureeNuitHeures = if (enSommeil && debutSommeilMs > 0L) {
                 (tMaintenantMs - debutSommeilMs) / 3_600_000.0
             } else 0.0,
+            montrePortee = montrePortee,
         )
     }
 

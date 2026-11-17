@@ -173,7 +173,13 @@ class MainActivity : AppCompatActivity() {
             etat.tendanceParMin >= 0.001 -> getString(R.string.mode_recharge)
             else -> getString(R.string.mode_decharge)
         }
-        tvSousEtat.text = getString(R.string.derniere_mesure, formatHeure.format(Date(etat.tMajMs)))
+        tvSousEtat.text = if (!etat.montrePortee) {
+            // Sans contact avec la peau, il n'y a pas de fréquence cardiaque :
+            // le dire évite de croire à une panne.
+            getString(R.string.montre_non_portee)
+        } else {
+            getString(R.string.derniere_mesure, formatHeure.format(Date(etat.tMajMs)))
+        }
 
         // --- nuit ---
         val dureeH = etat.dureeNuitHeures

@@ -86,13 +86,15 @@ class CollecteService : WearableListenerService() {
             onPas = { n -> synchronized(verrou) { pasFenetre += n } },
         )
 
-        // Le mouvement n'est PAS lu en continu : une rafale de 40 s toutes les
-        // 10 minutes suffit largement pour une jauge qui se compte en heures.
-        // C'est le changement qui rend la montre utilisable.
-        executeur.scheduleAtFixedRate({ rafaleMouvement() }, 5, CADENCE_RAFALE_S, TimeUnit.SECONDS)
+        // Le mouvement n'est PAS lu en continu. Une rafale courte et répétée donne
+        // une jauge réactive sans vider la montre : l'accéléromètre à 10 Hz ne
+        // coûte presque rien, c'est le fait de le laisser allumé en permanence
+        // qui coûtait cher.
+        executeur.scheduleAtFixedRate({ rafaleMouvement() }, 3, CADENCE_RAFALE_S, TimeUnit.SECONDS)
 
-        // Publication d'une mesure toutes les 5 minutes (et non toutes les 10 s).
-        executeur.scheduleAtFixedRate({ publierFenetre() }, 30, PERIODE_ENVOI_S, TimeUnit.SECONDS)
+        // Publication régulière : la FC évolue vite, on l'envoie donc souvent
+        // même quand la dernière rafale de mouvement date de quelques minutes.
+        executeur.scheduleAtFixedRate({ publierFenetre() }, PERIODE_ENVOI_S, PERIODE_ENVOI_S, TimeUnit.SECONDS)
 
         // Découverte du téléphone sur le réseau local (DNS-SD) : c'est ce qui
         // remplace toute adresse codée en dur. Relancée régulièrement, car un
@@ -128,6 +130,9 @@ class CollecteService : WearableListenerService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
+    /** Dernière disponibilité du capteur cardiaque, pour l'écran. */
+    fun disponibiliteFc(): String = capteurs.disponibiliteFc
+
     /** Une rafale d'accéléromètre : capteur allumé, mesure, puis coupé. */
     private fun rafaleMouvement() {
         capteurs.rafale(
@@ -137,6 +142,10 @@ class CollecteService : WearableListenerService() {
             if (moyenne >= 0.0) {
                 synchronized(verrou) { activiteCourante = moyenne }
                 majNotification()
+                // On publie dès la fin de la rafale : sans cela, la première
+                // mesure attendrait le prochain cycle et la jauge semblerait
+                // figée au démarrage.
+                executeur.execute { publierFenetre() }
             }
         }
     }
@@ -164,6 +173,11 @@ class CollecteService : WearableListenerService() {
      * flux continu : c'est ce qui rend la collecte acceptable pour la batterie.
      */
     private fun publierFenetre() {
+        // On retient l'état du capteur cardiaque pour pouvoir l'expliquer à
+        // l'écran : « montre non portée » n'est pas la même chose que « panne ».
+        EtatMontre.montreNonPortee =
+            capteurs.disponibiliteFc.contains("OFF_BODY", ignoreCase = true)
+
         val mesure: Mesure? = synchronized(verrou) {
             if (activiteCourante < 0.0 && nbFc == 0 && pasFenetre == 0) {
                 null
@@ -175,6 +189,8 @@ class CollecteService : WearableListenerService() {
                     activite = activiteCourante.coerceAtLeast(0.0),
                     pas = pasFenetre,
                     dureeS = PERIODE_ENVOI_S.toDouble(),
+                    montrePortee = !capteurs.disponibiliteFc
+                        .contains("OFF_BODY", ignoreCase = true),
                 )
                 sommeFc = 0.0
                 nbFc = 0
@@ -548,20 +564,31 @@ class CollecteService : WearableListenerService() {
     companion object {
         private const val TAG = "CollecteService"
 
-        /** Durée d'une rafale d'accéléromètre. */
-        const val DUREE_RAFALE_S = 40L
-
-        /** Écart entre deux rafales : 10 minutes. */
-        const val CADENCE_RAFALE_S = 600L
+        /**
+         * Durée d'une rafale d'accéléromètre.
+         *
+         * 30 s à 10 Hz : assez pour une moyenne stable, assez court pour ne pas
+         * peser sur la batterie.
+         */
+        const val DUREE_RAFALE_S = 30L
 
         /**
-         * Écart entre deux envois au téléphone : 60 s.
+         * Écart entre deux rafales : 3 minutes.
+         *
+         * Compromis entre réactivité et autonomie. C'est le capteur qu'il faut
+         * espacer, pas l'envoi : une rafale ne dure que 30 s sur 180, soit 17 %
+         * du temps, à une cadence très basse.
+         */
+        const val CADENCE_RAFALE_S = 180L
+
+        /**
+         * Écart entre deux envois au téléphone : 30 s.
          *
          * Un POST HTTP de quelques dizaines d'octets coûte infiniment moins que
-         * l'accéléromètre : c'est le capteur qu'il fallait espacer, pas
-         * l'envoi. 60 s garde une jauge réactive.
+         * le capteur optique ou l'accéléromètre. La FC évolue vite : l'envoyer
+         * souvent garde la jauge vivante.
          */
-        const val PERIODE_ENVOI_S = 60L
+        const val PERIODE_ENVOI_S = 30L
 
         /**
          * Capacité que l'app téléphone déclare pour être trouvée sans dépendre

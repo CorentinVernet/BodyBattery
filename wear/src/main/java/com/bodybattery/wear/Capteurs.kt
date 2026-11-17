@@ -53,6 +53,14 @@ class Capteurs(private val context: Context) {
     @Volatile var pasDisponible = false; private set
     @Volatile var mouvementDisponible = false; private set
 
+    /**
+     * Dernière disponibilité rapportée par Health Services.
+     *
+     * Sert à expliquer l'absence de FC à l'écran : `UNAVAILABLE_DEVICE_OFF_BODY`
+     * signifie que la montre n'est pas portée, ce qui n'est pas une panne.
+     */
+    @Volatile var disponibiliteFc: String = ""
+
     private var fcCallback: MeasureCallback? = null
     private var pasCallback: MeasureCallback? = null
     private var accel: Sensor? = null
@@ -86,6 +94,7 @@ class Capteurs(private val context: Context) {
                 dataType: DeltaDataType<*, *>,
                 availability: Availability,
             ) {
+                disponibiliteFc = availability.toString()
                 Log.d(TAG, "FC disponibilité : $availability")
             }
 

@@ -12,6 +12,9 @@ package com.bodybattery.core
  * @param pas pas cumulés depuis le dernier envoi.
  * @param dureeS secondes couvertes par cette mesure.
  * @param temperatureCutanee température de peau (°C) si disponible, NaN sinon.
+ * @param montrePortee faux quand le capteur signale que la montre n'est pas au
+ *        poignet : la fréquence cardiaque est alors absente, ce qui n'est pas
+ *        une panne et mérite d'être expliqué à l'écran.
  */
 data class Mesure(
     val tHorlogeMontre: Long,
@@ -21,6 +24,7 @@ data class Mesure(
     val pas: Int = 0,
     val dureeS: Double = 10.0,
     val temperatureCutanee: Double = Double.NaN,
+    val montrePortee: Boolean = true,
 ) {
     /** rmssd calculé sur les intervalles RR disponibles, 0 si trop peu. */
     val rmssd: Double
@@ -57,6 +61,8 @@ data class EtatBatterie(
     val qualiteNuit: Double = 1.0,
     /** Durée du sommeil en cours (heures), 0 si éveillé. */
     val dureeNuitHeures: Double = 0.0,
+    /** Faux quand la montre n'est pas portée : la FC est alors absente. */
+    val montrePortee: Boolean = true,
 ) {
     val bilanJour: Double get() = pointsChargesAujourdhui - pointsDechargesAujourdhui
     val tendanceParMin: Double get() = chargeParMin - dechargeParMin
