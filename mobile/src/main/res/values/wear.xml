@@ -1,0 +1,12 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Capacite declaree par l'app telephone au chargement du processus. La montre
+  la cherche en priorite (CapabilityClient) : c'est plus fiable que de filtrer
+  les noeuds par proximite Bluetooth. Elle est aussi declaree a l'execution
+  dans BatteryService.declarerCapacite().
+-->
+<resources>
+    <string-array name="android_wear_capabilities">
+        <item>body_battery_phone</item>
+    </string-array>
+</resources>

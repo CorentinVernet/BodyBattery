@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Body Battery</string>
+
+    <string name="demarrer">Démarrer la mesure</string>
+    <string name="arreter">Arrêter la mesure</string>
+    <string name="collecte_arretee">Mesure arrêtée</string>
+    <string name="collecte_en_cours">Mesure en cours</string>
+    <string name="en_attente_telephone">En attente du téléphone…</string>
+    <string name="pourcentage_montre">%1$d %%</string>
+    <string name="pourcentage_vide">-- %%</string>
+    <string name="phase_sommeil">Sommeil détecté — recharge</string>
+    <string name="en_charge">Recharge en cours</string>
+    <string name="en_decharge">Décharge en cours</string>
+    <string name="paquets_envoyes">%1$d mesures envoyées au téléphone</string>
+    <string name="diagnostic">%1$d envoyées · %2$s</string>
+    <string name="envoyees_et_recues">%1$d envoyées, %2$d reçues par le téléphone</string>
+    <string name="aide_montre">Appuie sur « Démarrer la mesure » et laisse l\'app ouverte une fois. Le téléphone calcule la jauge et te renvoie le pourcentage ici.</string>
+    <string name="permissions_refusees">Permissions refusées : %1$s</string>
+    <string name="canal_notification">Body Battery — mesure</string>
+</resources>

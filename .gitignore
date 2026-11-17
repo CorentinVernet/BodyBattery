@@ -1,0 +1,27 @@
+# Gradle
+.gradle/
+build/
+*/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Android / IDE
+local.properties
+*.iml
+.idea/
+.cxx/
+captures/
+.externalNativeBuild/
+
+# Sorties
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Captures et fichiers temporaires de mise au point
+ecran_*.png
+*.log
+
+# Système
+.DS_Store
+Thumbs.db

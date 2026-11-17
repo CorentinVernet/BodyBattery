@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <string name="app_name">Body Battery</string>
+
+    <!-- États généraux -->
+    <string name="en_attente_montre">En attente de la montre…</string>
+    <string name="aucune_montre">Aucune montre connectée</string>
+    <string name="liaison_inconnue">Liaison inconnue</string>
+    <string name="liaison_wifi">Connecté par Wi-Fi</string>
+    <string name="liaison_bluetooth">Connecté par Bluetooth</string>
+    <string name="liaison_aucune">Montre injoignable</string>
+
+    <string name="mode_recharge">Recharge en cours</string>
+    <string name="mode_decharge">Décharge en cours</string>
+    <string name="mode_sommeil">Sommeil détecté — recharge</string>
+    <string name="mode_perime">Données périmées</string>
+
+    <string name="derniere_mesure">Dernière mesure à %1$s</string>
+
+    <!-- Nuit -->
+    <string name="nuit_titre">Qualité de la nuit</string>
+    <string name="nuit_inconnue">Aucune nuit enregistrée pour l\'instant.</string>
+    <string name="nuit_resume">%1$s de sommeil · récupération %2$d %%</string>
+    <string name="nuit_resume_courte">%1$s en cours · récupération %2$d %%</string>
+    <string name="heures_minutes">%1$d h %2$02d</string>
+
+    <!-- Journée -->
+    <string name="journee_titre">Bilan de la journée</string>
+    <string name="bilan_vide">Pas encore de données aujourd\'hui.</string>
+    <string name="bilan_jour">+%1$.0f chargés · −%2$.0f dépensés · bilan %3$+.0f</string>
+
+    <!-- Détails -->
+    <string name="detail">FC %1$s bpm · VFC %2$s ms · contrainte %3$s · %4$s pt/min</string>
+    <string name="diagnostic_reception">%1$d mesures reçues · %2$s</string>
+    <string name="aucun_paquet">en attente du premier paquet</string>
+    <string name="adresse_serveur">Serveur local : %1$s</string>
+    <string name="aide">Ouvre aussi l\'app sur la montre et appuie sur « Démarrer la mesure ». Les mesures arrivent ensuite automatiquement, même écran éteint.</string>
+
+    <!-- Canal de notification -->
+    <string name="canal_notification">Body Battery</string>
+    <string name="canal_notification_desc">Pourcentage de batterie corporelle en continu</string>
+    <string name="notif_texte">%1$d %% — %2$s</string>
+
+    <!-- Paramètres -->
+    <string name="parametres">Paramètres</string>
+    <string name="apparence">Apparence</string>
+    <string name="theme">Thème</string>
+    <string name="theme_systeme">Suivre le téléphone</string>
+    <string name="theme_sombre">Sombre</string>
+    <string name="theme_clair">Clair</string>
+    <string name="couleurs_dynamiques">Couleurs du fond d\'écran</string>
+    <string name="couleurs_dynamiques_desc">Teinte l\'app avec les couleurs de ton téléphone (Android 12+)</string>
+    <string name="details_techniques">Afficher les détails techniques</string>
+    <string name="details_techniques_desc">Fréquence cardiaque, VFC, contrainte et canal utilisé</string>
+    <string name="a_propos">À propos</string>
+    <string name="version">Version %1$s</string>
+    <string name="a_propos_texte">Batterie corporelle estimée à partir des capteurs de la montre. Projet open source.</string>
+    <string name="retour">Retour</string>
+    <string name="profil">Profil</string>
+    <string name="profil_explication">Facultatif : ces valeurs affinent l\'estimation. Sans rien saisir, l\'app estime la fr�quence cardiaque maximale � partir de l\'�ge et apprend la fr�quence cardiaque de repos � partir des mesures.</string>
+    <string name="age">�ge</string>
+    <string name="age_explication">Sert uniquement � estimer la fr�quence cardiaque maximale (220 - �ge).</string>
+    <string name="fc_max">Fr�quence cardiaque maximale</string>
+    <string name="fc_max_explication">Valeur atteinte lors d\'un effort maximal. La renseigner si tu la connais ; sinon l\'estimation par l\'�ge suffit.</string>
+    <string name="fc_repos">Fr�quence cardiaque de repos</string>
+    <string name="fc_repos_explication">Mesur�e au calme, au r�veil. Laisse l\'app la trouver toute seule : elle apprend ta valeur basse au fil des jours.</string>
+    <string name="auto_estimer">Estimer automatiquement</string>
+    <string name="fc_max_auto_valeur">Automatique � environ %1$d bpm selon l\'�ge</string>
+    <string name="fc_repos_auto_valeur">Automatique � apprise � partir des mesures</string></resources>
