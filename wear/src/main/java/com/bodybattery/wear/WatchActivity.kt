@@ -146,16 +146,22 @@ class WatchActivity : AppCompatActivity() {
         }
 
         val envoyes = EtatMontre.nbPaquetsEnvoyes
+        val recus = EtatMontre.accusesRecus
         val diagnostic = EtatMontre.dernierMessage
-        tvDetail.text = when {
-            !enMarche -> getString(R.string.aide_montre)
-            // Une montre non portée n'a pas de fréquence cardiaque : le dire
-            // évite de croire à une panne.
-            EtatMontre.montreNonPortee -> getString(R.string.montre_non_portee)
-            diagnostic.isNotBlank() -> getString(R.string.diagnostic, envoyes, diagnostic)
-            envoyes == 0L -> getString(R.string.aide_montre)
-            else -> getString(R.string.paquets_envoyes, envoyes)
+
+        // On privilégie un total cumulé, lisible, et on n'affiche le message
+        // brut du service que lorsqu'il apporte une information utile.
+        val lignes = mutableListOf<String>()
+        if (enMarche) {
+            lignes += getString(R.string.envoyees_et_recues, envoyes, recus)
+            if (EtatMontre.montreNonPortee) {
+                lignes += getString(R.string.montre_non_portee)
+            } else if (diagnostic.isNotBlank() && !diagnostic.contains("reçues par Wi-Fi")) {
+                lignes += diagnostic
+            }
         }
+        tvDetail.text = if (lignes.isEmpty()) getString(R.string.aide_montre)
+        else lignes.joinToString("\n")
     }
 
     override fun onRequestPermissionsResult(

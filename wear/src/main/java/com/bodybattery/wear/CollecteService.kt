@@ -378,7 +378,11 @@ class CollecteService : WearableListenerService() {
                 Log.w(TAG, "POST impossible : ${e.message}")
             }
         }
-        if (reussis > 0) EtatMontre.majAccuses(accusésRecus + reussis)
+        if (reussis > 0) {
+            // Cumul, et non le seul dernier lot : c'est ce total qui est affiché.
+            accusésRecus += reussis
+            EtatMontre.majAccuses(accusésRecus)
+        }
 
         when {
             // Tout est passé : le Wi-Fi est disponible, on le note pour éviter

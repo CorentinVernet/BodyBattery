@@ -49,6 +49,9 @@ class MoteurBodyBattery(reg: Reglages = Reglages()) {
     /** Faux quand la montre n'est pas au poignet (dernière mesure reçue). */
     private var montrePortee = true
 
+    /** Durée de la dernière nuit terminée, en heures. */
+    private var derniereDureeNuitH = 0.0
+
     /** Température cutanée observée cette nuit et sa référence habituelle. */
     private var temperatureNuit = Double.NaN
     private var temperatureNuitRef = Double.NaN
@@ -245,9 +248,15 @@ class MoteurBodyBattery(reg: Reglages = Reglages()) {
      */
     private fun evaluerQualiteNuit(t: Long) {
         if (!enSommeil) {
-            // Réveil : on mémorise la qualité de la nuit qui vient de finir.
+            // Réveil : on mémorise la qualité **et la durée** de la nuit qui
+            // vient de finir. Sans mémoriser la durée, l'écran afficherait
+            // « 0 h 00 de sommeil » dès le réveil, ce qui n'a aucun sens.
             if (qualiteEnCours != 1.0 || debutSommeilMs > 0L) {
                 derniereQualiteNuit = qualiteEnCours
+                if (debutSommeilMs > 0L) {
+                    derniereDureeNuitH = ((t - debutSommeilMs) / 3_600_000.0)
+                        .coerceAtLeast(0.0)
+                }
             }
             qualiteNuit = 1.0
             return
@@ -387,7 +396,7 @@ class MoteurBodyBattery(reg: Reglages = Reglages()) {
             qualiteNuit = if (enSommeil) qualiteNuit else derniereQualiteNuit,
             dureeNuitHeures = if (enSommeil && debutSommeilMs > 0L) {
                 (tMaintenantMs - debutSommeilMs) / 3_600_000.0
-            } else 0.0,
+            } else derniereDureeNuitH,
             montrePortee = montrePortee,
         )
     }

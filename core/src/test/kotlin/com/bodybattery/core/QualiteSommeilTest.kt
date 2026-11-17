@@ -36,38 +36,29 @@ class QualiteSommeilTest {
         val moteur = MoteurBodyBattery()
         var t = t0()
 
-        // Journée de 21 h bien remplie : la jauge descend jusqu'au coucher.
         // On force le niveau de départ pour que tous les cas partent du même
         // point, sinon on ne compare pas ce qui est comparable.
-        var niveau = niveauCoucher
-        repeat(1) {
-            moteur.ajouter(Mesure(t, fc = 70.0, activite = 0.2), t)
-            moteur.restaurer(niveauCoucher, t)
-        }
+        moteur.ajouter(Mesure(t, fc = 70.0, activite = 0.2), t)
+        moteur.restaurer(niveauCoucher, t)
         t += 10_000
 
         // Nuit : immobile, FC basse, VFC contrôlée.
         val fin = t + (heuresSommeil * 3600_000).toLong()
-        var premier = true
         while (t < fin) {
             val rr = List(12) { 60000.0 / 52.0 }
-            val m = Mesure(
-                tHorlogeMontre = t,
-                fc = 52.0,
-                rr = rr,
-                activite = 0.03,
-                temperatureCutanee = temperature,
+            moteur.ajouter(
+                Mesure(
+                    tHorlogeMontre = t,
+                    fc = 52.0,
+                    rr = rr,
+                    activite = 0.03,
+                    temperatureCutanee = temperature,
+                ),
+                t,
             )
-            moteur.ajouter(m, t)
-            if (premier) {
-                // La VFC de référence se stabilise sur les premières mesures.
-                premier = false
-            }
             t += 60_000
         }
-        // On force la référence de VFC à la valeur voulue en rejouant l'état.
-        val e = moteur.etat(t)
-        return e.niveau
+        return moteur.etat(t).niveau
     }
 
     @Test
@@ -158,6 +149,39 @@ class QualiteSommeilTest {
         assertTrue(
             e.dureeNuitHeures > 0.0,
             "la durée de la nuit doit être renseignée (obtenu ${e.dureeNuitHeures})",
+        )
+    }
+
+    @Test
+    fun `la duree de la nuit reste affichable apres le reveil`() {
+        val moteur = MoteurBodyBattery()
+        var t = t0()
+        moteur.ajouter(Mesure(t, fc = 70.0, activite = 0.2), t)
+        t += 60_000
+
+        // Nuit de 7 h.
+        repeat(420) {
+            moteur.ajouter(Mesure(t, fc = 52.0, rr = List(12) { 1150.0 }, activite = 0.03), t)
+            t += 60_000
+        }
+        val pendant = moteur.etat(t).dureeNuitHeures
+
+        // Réveil : mouvement franc et FC qui remonte.
+        repeat(20) {
+            moteur.ajouter(Mesure(t, fc = 85.0, activite = 1.5), t)
+            t += 60_000
+        }
+        val apres = moteur.etat(t)
+
+        assertTrue(apres.phase == Phase.EVEIL, "le réveil devrait être détecté")
+        assertTrue(
+            pendant > 6.0,
+            "pendant la nuit, la durée doit être de ~7 h (obtenu $pendant)",
+        )
+        assertTrue(
+            apres.dureeNuitHeures > 6.0,
+            "après le réveil, la durée de la dernière nuit doit rester affichable " +
+                "(obtenu ${apres.dureeNuitHeures}) — sinon l'écran annonce « 0 h 00 »",
         )
     }
 }
