@@ -127,6 +127,8 @@ object SharedState {
             val json = JSONObject()
             json.put("level", current.level)
             json.put("t", current.updatedAtMs)
+            json.put("hr", current.heartRate)
+            json.put("strain", current.strain)
             val history = JSONArray()
             engine.history().takeLast(2000).forEach {
                 history.put(JSONArray().put(it.tMs).put(it.level))
@@ -144,7 +146,9 @@ object SharedState {
             val json = JSONObject(queue.readText())
             val level = json.optDouble("level", 65.0)
             val t = json.optLong("t", System.currentTimeMillis())
-            engine.restore(level, t)
+            val heartRate = json.optDouble("hr", 0.0)
+            val strain = json.optDouble("strain", 0.0)
+            engine.restore(level, t, heartRate, strain)
             state = engine.state(t)
         } catch (_: Exception) {
         }

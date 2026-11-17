@@ -404,10 +404,20 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
     fun history(): List<HistoryPoint> = tracker.items()
 
     /** Restarts from a known state (restore after the phone reboots). */
-    fun restore(niveauRestaure: Double, tMs: Long) {
-        level = niveauRestaure.coerceIn(settings.minLevel, settings.maxLevel)
+    fun restore(
+        restoredLevel: Double,
+        tMs: Long,
+        restoredHeartRate: Double = 0.0,
+        restoredStrain: Double = 0.0,
+    ) {
+        level = restoredLevel.coerceIn(settings.minLevel, settings.maxLevel)
         updatedAtMs = tMs
         accountingDay = dayIndex(tMs)
+        // The last known vitals are restored too, so a freshly started app shows
+        // the real heart rate and strain instead of dashes for the ~30 s before
+        // the next reading arrives.
+        if (restoredHeartRate > 0.0) heartRate = restoredHeartRate
+        if (restoredStrain > 0.0) strain = restoredStrain
     }
 
     // ---- utilities --------------------------------------------------------
