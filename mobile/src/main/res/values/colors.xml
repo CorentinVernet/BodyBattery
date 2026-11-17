@@ -25,6 +25,9 @@
     <color name="text_light">#16212B</color>
     <color name="text_secondary_light">#5A6B78</color>
 
+    <!-- Background of the connection pill -->
+    <color name="pill_background">#0F43A047</color>
+
     <!-- Legacy keys kept for views that still reference them -->
     <color name="background">@color/background_dark</color>
     <color name="text">@color/text_dark</color>

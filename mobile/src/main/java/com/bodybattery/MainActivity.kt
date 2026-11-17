@@ -42,7 +42,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvDetail: TextView
     private lateinit var tvDiag: TextView
     private lateinit var tvLiaison: TextView
-    private lateinit var status_dot: View
+    private lateinit var statusDot: View
+
+    private lateinit var tvHeartRate: TextView
+    private lateinit var tvStrain: TextView
+    private lateinit var tvTrend: TextView
 
     private lateinit var prefs: Preferences
     private val formatHeure = SimpleDateFormat("HH:mm", Locale.FRANCE)
@@ -74,7 +78,10 @@ class MainActivity : AppCompatActivity() {
         tvDetail = findViewById(R.id.tv_detail)
         tvDiag = findViewById(R.id.tv_diagnostic)
         tvLiaison = findViewById(R.id.tv_connection)
-        status_dot = findViewById(R.id.status_dot)
+        statusDot = findViewById(R.id.status_dot)
+        tvHeartRate = findViewById(R.id.tv_hr_value)
+        tvStrain = findViewById(R.id.tv_strain_value)
+        tvTrend = findViewById(R.id.tv_trend_value)
 
         val toolbar = findViewById<Toolbar>(R.id.toolbar)
         toolbar.inflateMenu(R.menu.menu_principal)
@@ -146,6 +153,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun afficher(state: BatteryState?) {
         tvDetail.visibility = if (prefs.showTechnicalDetails) View.VISIBLE else View.GONE
+        tvDiag.visibility = if (prefs.showTechnicalDetails) View.VISIBLE else View.GONE
 
         if (state == null || state.updatedAtMs == 0L) {
             battery.maj(0.0, false)
@@ -156,9 +164,11 @@ class MainActivity : AppCompatActivity() {
             tvBilan.text = getString(R.string.balance_empty)
             tvDetail.text = ""
             tvDiag.text = ""
+            tvHeartRate.text = "--"
+            tvStrain.text = "--"
+            tvTrend.text = "--"
             tvLiaison.text = getString(R.string.connection_unknown)
-            status_dot.setBackgroundResource(R.drawable.status_dot)
-            status_dot.backgroundTintList = ContextCompat.getColorStateList(
+            statusDot.backgroundTintList = ContextCompat.getColorStateList(
                 this, R.color.text_secondary_light,
             )
             return
@@ -210,9 +220,17 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.balance_empty)
         }
 
+        // --- vitals ---
+        tvHeartRate.text = state.heartRate
+            .takeIf { it > 0.0 }
+            ?.let { "%.0f".format(it) }
+            ?: "--"
+        tvStrain.text = "%.0f".format(state.strain)
+        tvTrend.text = "%+.2f".format(state.trendPerMin)
+
         // --- details ---
+        val signe = if (state.trendPerMin >= 0) "+" else ""
         if (prefs.showTechnicalDetails) {
-            val signe = if (state.trendPerMin >= 0) "+" else ""
             tvDetail.text = getString(
                 R.string.detail,
                 state.heartRate.takeIf { it > 0 }?.let { "%.0f".format(it) } ?: "--",
@@ -222,25 +240,30 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // --- diagnostics ---
-        val recues = SharedState.readingsReceived
-        val message = SharedState.lastMessage.ifBlank {
-            if (recues == 0L) getString(R.string.no_packet_yet) else ""
-        }
-        val address = SharedState.serverAddress
-        tvDiag.text = buildString {
-            append(getString(R.string.diagnostic_reception, recues, message))
-            if (address.isNotBlank()) {
-                append("\n")
-                append(getString(R.string.server_address, address))
+        // Diagnostics are only useful when something looks wrong: they stay
+        // hidden unless technical details are enabled.
+        if (prefs.showTechnicalDetails) {
+            val recues = SharedState.readingsReceived
+            val message = SharedState.lastMessage.ifBlank {
+                if (recues == 0L) getString(R.string.no_packet_yet) else ""
             }
+            val address = SharedState.serverAddress
+            tvDiag.text = buildString {
+                append(getString(R.string.diagnostic_reception, recues, message))
+                if (address.isNotBlank()) {
+                    append("\n")
+                    append(getString(R.string.server_address, address))
+                }
+            }
+        } else {
+            tvDiag.text = ""
         }
 
         // --- link ---
         val recent = state.dataAgeS in 0.0..120.0
         tvLiaison.text = if (recent) getString(R.string.connection_wifi)
         else getString(R.string.connection_none)
-        status_dot.backgroundTintList = ContextCompat.getColorStateList(
+        statusDot.backgroundTintList = ContextCompat.getColorStateList(
             this,
             if (recent) R.color.level_high else R.color.level_critical,
         )

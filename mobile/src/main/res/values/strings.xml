@@ -31,6 +31,10 @@
     <string name="balance_empty">No data yet today.</string>
     <string name="balance_today">+%1$.0f gained · −%2$.0f spent · net %3$+.0f</string>
 
+    <string name="vital_heart_rate">Heart rate</string>
+    <string name="vital_strain">Strain</string>
+    <string name="vital_trend">Trend</string>
+
     <!-- Details -->
     <string name="detail">HR %1$s bpm · HRV %2$s ms · strain %3$s · %4$s pt/min</string>
     <string name="diagnostic_reception">%1$d readings received · %2$s</string>

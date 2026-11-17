@@ -7,6 +7,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.Toolbar
+import androidx.core.widget.doAfterTextChanged
 import com.bodybattery.Preferences
 import com.bodybattery.R
 import com.bodybattery.SharedState
@@ -110,18 +111,32 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    /** The age field validates on losing focus, not on every keystroke. */
+    /**
+     * The age field saves on every valid edit.
+     *
+     * Saving only on focus loss does not work: dismissing the keyboard usually
+     * leaves focus inside the field, so `onFocusChange(false)` never fires and
+     * the value was silently discarded. A text watcher stores each valid age as
+     * it is typed; the focus listener is kept only to restore the last good
+     * value when the field is left empty or out of range.
+     */
     private fun bindAgeField(field: TextInputEditText, value: Int) {
         field.setText(value.toString())
+
+        field.doAfterTextChanged { text ->
+            val entered = text?.toString()?.trim()?.toIntOrNull()
+            if (entered != null && entered in MIN_AGE..MAX_AGE) {
+                prefs.age = entered
+                SharedState.applyProfile()
+            }
+        }
+
         field.setOnFocusChangeListener { _, hasFocus ->
             if (hasFocus) return@setOnFocusChangeListener
             val entered = field.text?.toString()?.trim()?.toIntOrNull()
-            if (entered != null && entered in 10..100) {
-                prefs.age = entered
-            } else {
+            if (entered == null || entered !in MIN_AGE..MAX_AGE) {
                 field.setText(prefs.age.toString())
             }
-            SharedState.applyProfile()
         }
     }
 
@@ -202,5 +217,11 @@ class SettingsActivity : AppCompatActivity() {
         packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
     } catch (e: PackageManager.NameNotFoundException) {
         "?"
+    }
+
+    private companion object {
+        /** Plausible range for the age used to estimate maximum heart rate. */
+        const val MIN_AGE = 10
+        const val MAX_AGE = 100
     }
 }

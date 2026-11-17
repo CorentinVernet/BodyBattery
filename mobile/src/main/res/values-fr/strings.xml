@@ -38,6 +38,11 @@
     <string name="server_address">Serveur local : %1$s</string>
     <string name="hint_phone">Ouvre aussi l\'app sur la montre et appuie sur « Démarrer la mesure ». Les mesures arrivent ensuite automatiquement, même écran éteint.</string>
 
+    <!-- Tuiles de synthèse -->
+    <string name="vital_heart_rate">Fréquence cardiaque</string>
+    <string name="vital_strain">Contrainte</string>
+    <string name="vital_trend">Tendance</string>
+
     <!-- Canal de notification -->
     <string name="channel_name">Body Battery</string>
     <string name="channel_description">Pourcentage de batterie corporelle en continu</string>
