@@ -4,12 +4,12 @@
 
     <uses-feature android:name="android.hardware.type.watch" />
 
-    <!-- Capteurs.
-         Wear OS 5 (One UI Watch 5+) a introduit des permissions Health Services
-         dédiées : sans `android.permission.health.READ_HEART_RATE`, la mesure de
-         fréquence cardiaque est refusée avec « Missing permissions ». On garde
-         aussi BODY_SENSORS pour les versions antérieures et les appareils qui
-         n'ont pas basculé sur les nouvelles permissions. -->
+    <!-- Sensors.
+         Wear OS 5 (One UI Watch 5+) introduced dedicated Health Services
+         permissions: without `android.permission.health.READ_HEART_RATE`, the
+         heart-rate measurement is refused with "Missing permissions". BODY_SENSORS
+         is kept as well for older versions and for devices that have not moved
+         to the new permissions. -->
     <uses-permission android:name="android.permission.BODY_SENSORS" />
     <uses-permission android:name="android.permission.BODY_SENSORS_BACKGROUND" />
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
@@ -17,14 +17,14 @@
     <uses-permission android:name="android.permission.health.READ_STEPS" />
     <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
 
-    <!-- Service de collecte en tâche de fond -->
+    <!-- Background collection service -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
-    <!-- Liaison avec le téléphone -->
+    <!-- Link with the phone -->
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
@@ -56,7 +56,7 @@
         </activity>
 
         <service
-            android:name=".CollecteService"
+            android:name=".CollectionService"
             android:exported="true"
             android:foregroundServiceType="health">
             <intent-filter>
@@ -68,8 +68,9 @@
             </intent-filter>
         </service>
 
+        <!-- Restarts the collection service after a reboot. -->
         <receiver
-            android:name=".DemarrageReceiverWear"
+            android:name=".WearBootReceiver"
             android:enabled="true"
             android:exported="false">
             <intent-filter>

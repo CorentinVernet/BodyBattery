@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Sur une montre ronde, un fond sombre et pas d'action bar donnent le
-         meilleur rendu, sans dépendre de la bibliothèque Wear. -->
+    <!-- On a round watch, a dark background and no action bar give the
+         best rendering, without depending on the Wear library. -->
     <style name="Theme.BodyBatteryWear" parent="Theme.AppCompat.NoActionBar">
-        <item name="android:windowBackground">@color/fond_wear</item>
-        <item name="android:statusBarColor">@color/fond_wear</item>
-        <item name="android:navigationBarColor">@color/fond_wear</item>
-        <item name="colorAccent">@color/accent_wear</item>
+        <item name="android:windowBackground">@color/background_watch</item>
+        <item name="android:statusBarColor">@color/background_watch</item>
+        <item name="android:navigationBarColor">@color/background_watch</item>
+        <item name="colorAccent">@color/accent_watch</item>
     </style>
 </resources>

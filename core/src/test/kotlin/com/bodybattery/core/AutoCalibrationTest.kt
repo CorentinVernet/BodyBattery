@@ -4,11 +4,11 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
- * L'app doit fonctionner **sans aucune configuration** : quelqu'un qui
- * l'installe ne connaît ni sa FC de repos, ni sa FC max.
+ * The app must work **with no configuration at all**: someone who
+ * installs it knows neither their resting heart rate nor their max heart rate.
  *
- * Ces tests verrouillent cette propriété : les réglages par défaut doivent être
- * génériques, et le moteur doit apprendre ce qui lui manque à partir des mesures.
+ * These tests lock that property in: the default settings must be
+ * generic, and the engine must learn what it is missing from the readings.
  */
 class AutoCalibrationTest {
 
@@ -20,108 +20,108 @@ class AutoCalibrationTest {
     }
 
     @Test
-    fun `les reglages par defaut ne contiennent aucune valeur personnelle`() {
-        val reg = Reglages()
-        assertTrue(reg.fcRepos == 0.0, "la FC de repos doit être auto par défaut")
-        assertTrue(reg.fcMax == 0.0, "la FC max doit être auto par défaut")
-        assertTrue(reg.age in 18..80, "l'âge par défaut doit être neutre (${reg.age})")
-        assertTrue(!reg.fcReposFournie, "aucune FC de repos ne doit être imposée")
-        assertTrue(!reg.fcMaxFournie, "aucune FC max ne doit être imposée")
+    fun `default settings contain no personal value`() {
+        val settings = Settings()
+        assertTrue(settings.restingHeartRate == 0.0, "the resting heart rate must be auto by default")
+        assertTrue(settings.maxHeartRate == 0.0, "the max heart rate must be auto by default")
+        assertTrue(settings.age in 18..80, "the default age must be neutral (${settings.age})")
+        assertTrue(!settings.restingHeartRateProvided, "no resting heart rate may be imposed")
+        assertTrue(!settings.maxHeartRateProvided, "no max heart rate may be imposed")
     }
 
     @Test
-    fun `la FC max est estimee par l age quand elle n est pas fournie`() {
-        val reg = Reglages(age = 40)
+    fun `max heart rate is estimated from age when not provided`() {
+        val settings = Settings(age = 40)
         assertTrue(
-            kotlin.math.abs(reg.fcMaxEstimee - 180.0) < 0.01,
-            "220 − 40 = 180 (obtenu ${reg.fcMaxEstimee})",
+            kotlin.math.abs(settings.estimatedMaxHeartRate - 180.0) < 0.01,
+            "220 − 40 = 180 (got ${settings.estimatedMaxHeartRate})",
         )
-        val fournie = Reglages(fcMax = 195.0)
-        assertTrue(fournie.fcMaxFournie, "une FC max renseignée doit être retenue")
+        val fournie = Settings(maxHeartRate = 195.0)
+        assertTrue(fournie.maxHeartRateProvided, "an explicit max heart rate must be kept")
     }
 
     @Test
-    fun `la FC de repos est apprise a partir des mesures`() {
-        val moteur = MoteurBodyBattery(Reglages())
+    fun `resting heart rate is learned from the readings`() {
+        val engine = BodyBatteryEngine(Settings())
         var t = t0()
-        // Repos strict à 48 bpm, avec quelques passages plus élevés.
+        // Strict rest at 48 bpm, with a few higher readings.
         repeat(600) { i ->
-            val fc = if (i % 50 == 0) 80.0 else 48.0
-            moteur.ajouter(Mesure(t, fc = fc, activite = 0.05), t)
+            val heartRate = if (i % 50 == 0) 80.0 else 48.0
+            engine.add(Reading(t, heartRate = heartRate, activity = 0.05), t)
             t += 60_000
         }
-        val apprise = moteur.fcReposEffectif
+        val apprise = engine.effectiveRestingHeartRate
         assertTrue(
             apprise < 55.0,
-            "après 10 h de repos à 48 bpm, la FC de repos apprise doit s'en approcher " +
-                "(obtenu $apprise)",
+            "after 10 h of rest at 48 bpm, the learned resting heart rate must approach it " +
+                "(got $apprise)",
         )
     }
 
     @Test
-    fun `une valeur aberrante ne fausse pas la FC de repos apprise`() {
-        val moteur = MoteurBodyBattery(Reglages())
+    fun `an outlying value does not spoil the learned resting heart rate`() {
+        val engine = BodyBatteryEngine(Settings())
         var t = t0()
         repeat(300) {
-            moteur.ajouter(Mesure(t, fc = 60.0, activite = 0.05), t)
+            engine.add(Reading(t, heartRate = 60.0, activity = 0.05), t)
             t += 60_000
         }
-        val avant = moteur.fcReposEffectif
-        // Une mesure manifestement fausse : le capteur décroche.
-        moteur.ajouter(Mesure(t, fc = 12.0, activite = 0.05), t)
+        val before = engine.effectiveRestingHeartRate
+        // An obviously wrong reading: the sensor drops out.
+        engine.add(Reading(t, heartRate = 12.0, activity = 0.05), t)
         t += 60_000
-        val apres = moteur.fcReposEffectif
+        val after = engine.effectiveRestingHeartRate
         assertTrue(
-            apres > 40.0,
-            "une FC de 12 bpm doit être ignorée comme artefact (obtenu $apres, avant $avant)",
+            after > 40.0,
+            "a heart rate of 12 bpm must be ignored as an artifact (got $after, before $before)",
         )
     }
 
     @Test
-    fun `la contrainte reste exploitable sans aucun etalonnage`() {
-        // Aucune valeur fournie : on vérifie que le repos et la marche restent
-        // distinguables, donc que la jauge a un sens dès la première journée.
-        val repos = MoteurBodyBattery(Reglages())
+    fun `strain stays usable with no calibration at all`() {
+        // No provided value: we check that rest and walking remain
+        // distinguishable, so the gauge is meaningful from the very first day.
+        val repos = BodyBatteryEngine(Settings())
         var t = t0()
         repeat(120) {
-            repos.ajouter(Mesure(t, fc = 58.0, activite = 0.08), t)
+            repos.add(Reading(t, heartRate = 58.0, activity = 0.08), t)
             t += 60_000
         }
-        val cRepos = repos.etat(t).contrainte
+        val cRepos = repos.state(t).strain
 
-        val marche = MoteurBodyBattery(Reglages())
+        val marche = BodyBatteryEngine(Settings())
         t = t0()
         repeat(120) {
-            marche.ajouter(Mesure(t, fc = 105.0, activite = 1.3), t)
+            marche.add(Reading(t, heartRate = 105.0, activity = 1.3), t)
             t += 60_000
         }
-        val cMarche = marche.etat(t).contrainte
+        val cMarche = marche.state(t).strain
 
-        assertTrue(cRepos < 20.0, "au repos la contrainte doit rester basse ($cRepos)")
-        assertTrue(cMarche > 45.0, "en marche la contrainte doit monter ($cMarche)")
+        assertTrue(cRepos < 20.0, "at rest the strain must stay low ($cRepos)")
+        assertTrue(cMarche > 45.0, "while walking the strain must rise ($cMarche)")
     }
 
     @Test
-    fun `les reglages se mettent a jour sans perdre l etat de la jauge`() {
-        val moteur = MoteurBodyBattery(Reglages(age = 30))
+    fun `settings update without losing the gauge state`() {
+        val engine = BodyBatteryEngine(Settings(age = 30))
         var t = t0()
         repeat(120) {
-            moteur.ajouter(Mesure(t, fc = 70.0, activite = 0.3), t)
+            engine.add(Reading(t, heartRate = 70.0, activity = 0.3), t)
             t += 60_000
         }
-        val niveauAvant = moteur.etat(t).niveau
+        val niveauAvant = engine.state(t).level
 
-        moteur.mettreAJourReglages(Reglages(age = 45, fcMax = 180.0, dechargeParHeure = 3.0))
-        val niveauApres = moteur.etat(t).niveau
+        engine.updateSettings(Settings(age = 45, maxHeartRate = 180.0, drainPerHour = 3.0))
+        val niveauApres = engine.state(t).level
 
         assertTrue(
             kotlin.math.abs(niveauApres - niveauAvant) < 0.001,
-            "changer les réglages ne doit pas réinitialiser la jauge " +
+            "changing settings must not reset the gauge " +
                 "($niveauAvant -> $niveauApres)",
         )
         assertTrue(
-            kotlin.math.abs(moteur.fcMaxEffective - 180.0) < 0.01,
-            "la nouvelle FC max doit être prise en compte",
+            kotlin.math.abs(engine.effectiveMaxHeartRate - 180.0) < 0.01,
+            "the new max heart rate must be taken into account",
         )
     }
 }

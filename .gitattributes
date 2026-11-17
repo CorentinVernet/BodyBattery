@@ -1,13 +1,13 @@
-# Normalisation des fins de ligne.
+# Line-ending normalisation.
 #
-# Le projet se compile sous Windows comme sous Linux ; on force LF dans le
-# dépôt pour que les diffs ne soient pas pollués par des changements de CRLF.
+# The project builds on Windows and Linux; LF is forced in the repository
+# so diffs are not polluted by CRLF changes.
 * text=auto eol=lf
 
-# Les scripts Windows restent en CRLF : certains outils les exigent.
+# Windows scripts stay in CRLF: some tools require it.
 *.ps1 text eol=crlf
 
-# Binaires : jamais convertis.
+# Binaries: never converted.
 *.png binary
 *.jpg binary
 *.jar binary

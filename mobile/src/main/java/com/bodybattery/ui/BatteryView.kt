@@ -11,29 +11,29 @@ import androidx.core.content.ContextCompat
 import com.bodybattery.R
 
 /**
- * Batterie dessinée à la main : boîtier, plot positif, remplissage proportionnel.
+ * Hand-drawn battery: casing, positive terminal, proportional fill.
  *
- * Choix de rendu :
- *  - remplissage de gauche à droite, avec des repères tous les 25 % ;
- *  - couleur selon le niveau, et **violet** pendant le sommeil ;
- *  - pourcentage dessiné **dans** la batterie ;
- *  - couleurs lues dans le thème, donc lisibles en clair comme en sombre.
+ * Rendering choices:
+ *  - fill from left to right, with tick marks every 25 %;
+ *  - colour according to the level, and **purple** during sleep;
+ *  - percentage drawn **inside** the battery;
+ *  - colours read from the theme, so they stay legible in light and dark alike.
  */
-class BatterieView @JvmOverloads constructor(
+class BatteryView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyle: Int = 0,
 ) : View(context, attrs, defStyle) {
 
-    private var niveau = 0f
-    private var enSommeil = false
+    private var level = 0f
+    private var asleep = false
     private var anime = 0f
 
     private val contour = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val remplissage = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val reperes = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val plot = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val valeur = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val value = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         isFakeBoldText = true
     }
@@ -45,30 +45,30 @@ class BatterieView @JvmOverloads constructor(
     private val interieur = RectF()
 
     private val couleurBord: Int get() = ContextCompat.getColor(
-        context, if (enSommeil) R.color.jauge_sommeil else R.color.texte_secondaire_clair,
+        context, if (asleep) R.color.level_sleep else R.color.text_secondary_light,
     )
 
-    fun maj(niveau: Double, enSommeil: Boolean) {
-        val n = niveau.toFloat().coerceIn(0f, 100f)
-        if (n == this.niveau && enSommeil == this.enSommeil) return
-        this.niveau = n
-        this.enSommeil = enSommeil
+    fun maj(level: Double, asleep: Boolean) {
+        val n = level.toFloat().coerceIn(0f, 100f)
+        if (n == this.level && asleep == this.asleep) return
+        this.level = n
+        this.asleep = asleep
         invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
 
-        // Animation douce : la barre rejoint sa cible au lieu de sauter.
-        anime += (niveau - anime) * 0.25f
-        if (kotlin.math.abs(niveau - anime) < 0.2f) anime = niveau else postInvalidateOnAnimation()
+        // Smooth animation: the bar eases towards its target instead of jumping.
+        anime += (level - anime) * 0.25f
+        if (kotlin.math.abs(level - anime) < 0.2f) anime = level else postInvalidateOnAnimation()
 
         val l = paddingLeft.toFloat()
         val t = paddingTop.toFloat()
         val r = (width - paddingRight).toFloat()
         val b = (height - paddingBottom).toFloat()
 
-        // Plot positif à droite, boîtier à gauche.
+        // Positive terminal on the right, casing on the left.
         val largeurPlot = (r - l) * 0.035f
         val hauteurPlot = (b - t) * 0.30f
         val hautPlot = t + (b - t - hauteurPlot) / 2f
@@ -104,8 +104,8 @@ class BatterieView @JvmOverloads constructor(
             )
         }
 
-        // Repères de 25 % : on lit la valeur même sans le texte.
-        reperes.color = ContextCompat.getColor(context, R.color.texte_secondaire_clair)
+        // 25 % tick marks: the value can be read even without the text.
+        reperes.color = ContextCompat.getColor(context, R.color.text_secondary_light)
         reperes.alpha = 70
         reperes.strokeWidth = epaisseur * 0.55f
         for (i in 1..3) {
@@ -113,23 +113,23 @@ class BatterieView @JvmOverloads constructor(
             canvas.drawLine(x, interieur.top + marge * 0.6f, x, interieur.bottom - marge * 0.6f, reperes)
         }
 
-        // Pourcentage centré, avec un petit « % » à côté.
+        // Percentage centred, with a small "%" next to it.
         val taille = (b - t) * 0.42f
-        valeur.textSize = taille
-        valeur.color = couleurTexteSur(anime)
+        value.textSize = taille
+        value.color = couleurTexteSur(anime)
         val cx = (l + r) / 2f
         val baseline = (t + b) / 2f + taille * 0.34f
-        canvas.drawText("${anime.toInt()}", cx - taille * 0.10f, baseline, valeur)
+        canvas.drawText("${anime.toInt()}", cx - taille * 0.10f, baseline, value)
 
         unite.textSize = taille * 0.42f
-        unite.color = valeur.color
+        unite.color = value.color
         canvas.drawText("%", cx + taille * 0.62f, baseline, unite)
     }
 
-    /** Texte lisible : blanc sur remplissage coloré, couleur du texte sinon. */
+    /** Legible text: white on a coloured fill, otherwise the text colour. */
     private fun couleurTexteSur(n: Float): Int {
         if (n < 8f) {
-            return ContextCompat.getColor(context, R.color.texte_clair)
+            return ContextCompat.getColor(context, R.color.text_light)
         }
         return Color.WHITE
     }
@@ -137,12 +137,12 @@ class BatterieView @JvmOverloads constructor(
     private fun couleurNiveau(n: Float): Int = ContextCompat.getColor(
         context,
         when {
-            enSommeil -> R.color.jauge_sommeil
-            n >= 75f -> R.color.jauge_haute
-            n >= 50f -> R.color.jauge_bonne
-            n >= 30f -> R.color.jauge_moyenne
-            n >= 15f -> R.color.jauge_basse
-            else -> R.color.jauge_critique
+            asleep -> R.color.level_sleep
+            n >= 75f -> R.color.level_high
+            n >= 50f -> R.color.level_good
+            n >= 30f -> R.color.level_medium
+            n >= 15f -> R.color.level_low
+            else -> R.color.level_critical
         },
     )
 }

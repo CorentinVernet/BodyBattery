@@ -3,70 +3,74 @@
 
     <string name="app_name">Body Battery</string>
 
-    <!-- États généraux -->
-    <string name="en_attente_montre">En attente de la montre…</string>
-    <string name="aucune_montre">Aucune montre connectée</string>
-    <string name="liaison_inconnue">Liaison inconnue</string>
-    <string name="liaison_wifi">Connecté par Wi-Fi</string>
-    <string name="liaison_bluetooth">Connecté par Bluetooth</string>
-    <string name="liaison_aucune">Montre injoignable</string>
+    <!-- Connection state -->
+    <string name="waiting_for_watch">Waiting for the watch…</string>
+    <string name="no_watch">No watch connected</string>
+    <string name="connection_unknown">Connection unknown</string>
+    <string name="connection_wifi">Connected over Wi-Fi</string>
+    <string name="connection_bluetooth">Connected over Bluetooth</string>
+    <string name="connection_none">Watch unreachable</string>
 
-    <string name="mode_recharge">Recharge en cours</string>
-    <string name="mode_decharge">Décharge en cours</string>
-    <string name="mode_sommeil">Sommeil détecté — recharge</string>
-    <string name="mode_perime">Données périmées</string>
+    <string name="mode_charging">Recharging</string>
+    <string name="mode_draining">Draining</string>
+    <string name="mode_sleeping">Sleep detected — recharging</string>
+    <string name="mode_stale">Stale data</string>
 
-    <string name="derniere_mesure">Dernière mesure à %1$s</string>
-    <string name="montre_non_portee">Montre non portée : la fréquence cardiaque n\'est pas mesurée. La jauge suit le mouvement seul.</string>
+    <string name="last_reading">Last reading at %1$s</string>
+    <string name="watch_not_worn">Watch not worn: heart rate cannot be measured. The gauge follows movement only.</string>
 
-    <!-- Nuit -->
-    <string name="nuit_titre">Qualité de la nuit</string>
-    <string name="nuit_inconnue">Aucune nuit enregistrée pour l\'instant.</string>
-    <string name="nuit_resume">%1$s de sommeil · récupération %2$d %%</string>
-    <string name="nuit_resume_courte">%1$s en cours · récupération %2$d %%</string>
-    <string name="heures_minutes">%1$d h %2$02d</string>
+    <!-- Night -->
+    <string name="night_title">Sleep quality</string>
+    <string name="night_unknown">No night recorded yet.</string>
+    <string name="night_summary">%1$s of sleep · %2$d %% recovery</string>
+    <string name="night_summary_current">%1$s so far · %2$d %% recovery</string>
+    <string name="hours_minutes">%1$d h %2$02d</string>
 
-    <!-- Journée -->
-    <string name="journee_titre">Bilan de la journée</string>
-    <string name="bilan_vide">Pas encore de données aujourd\'hui.</string>
-    <string name="bilan_jour">+%1$.0f chargés · −%2$.0f dépensés · bilan %3$+.0f</string>
+    <!-- Day -->
+    <string name="day_title">Today\'s balance</string>
+    <string name="balance_empty">No data yet today.</string>
+    <string name="balance_today">+%1$.0f gained · −%2$.0f spent · net %3$+.0f</string>
 
-    <!-- Détails -->
-    <string name="detail">FC %1$s bpm · VFC %2$s ms · contrainte %3$s · %4$s pt/min</string>
-    <string name="diagnostic_reception">%1$d mesures reçues · %2$s</string>
-    <string name="aucun_paquet">en attente du premier paquet</string>
-    <string name="adresse_serveur">Serveur local : %1$s</string>
-    <string name="aide">Ouvre aussi l\'app sur la montre et appuie sur « Démarrer la mesure ». Les mesures arrivent ensuite automatiquement, même écran éteint.</string>
+    <!-- Details -->
+    <string name="detail">HR %1$s bpm · HRV %2$s ms · strain %3$s · %4$s pt/min</string>
+    <string name="diagnostic_reception">%1$d readings received · %2$s</string>
+    <string name="no_packet_yet">waiting for the first packet</string>
+    <string name="server_address">Local server: %1$s</string>
+    <string name="hint_phone">Also open the app on your watch and tap “Start measuring”. Readings then arrive automatically, even with the screen off.</string>
 
-    <!-- Canal de notification -->
-    <string name="canal_notification">Body Battery</string>
-    <string name="canal_notification_desc">Pourcentage de batterie corporelle en continu</string>
-    <string name="notif_texte">%1$d %% — %2$s</string>
+    <!-- Notification channel -->
+    <string name="channel_name">Body Battery</string>
+    <string name="channel_description">Continuous body battery percentage</string>
+    <string name="notification_text">%1$d %% — %2$s</string>
 
-    <!-- Paramètres -->
-    <string name="parametres">Paramètres</string>
-    <string name="apparence">Apparence</string>
-    <string name="theme">Thème</string>
-    <string name="theme_systeme">Suivre le téléphone</string>
-    <string name="theme_sombre">Sombre</string>
-    <string name="theme_clair">Clair</string>
-    <string name="details_techniques">Afficher les détails techniques</string>
-    <string name="details_techniques_desc">Fréquence cardiaque, VFC, contrainte et canal utilisé</string>
-    <string name="a_propos">À propos</string>
+    <!-- Settings -->
+    <string name="settings">Settings</string>
+    <string name="appearance">Appearance</string>
+    <string name="theme">Theme</string>
+    <string name="theme_system">Follow the phone</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+    <string name="technical_details">Show technical details</string>
+    <string name="technical_details_desc">Heart rate, HRV, strain and the channel in use</string>
+    <string name="about">About</string>
     <string name="version">Version %1$s</string>
-    <string name="a_propos_texte">Batterie corporelle estimée à partir des capteurs de la montre. Projet open source.</string>
-    <string name="retour">Retour</string>
+    <string name="about_text">Body battery estimated from your watch sensors. Open source project.</string>
+    <string name="back">Back</string>
+    <string name="language">Language</string>
+    <string name="language_system">System language</string>
+    <string name="language_french">Français</string>
+    <string name="language_english">English</string>
 
-    <!-- Profil cardiaque (facultatif) -->
-    <string name="profil">Profil</string>
-    <string name="profil_explication">Facultatif : ces valeurs affinent l\'estimation. Sans rien saisir, l\'app estime la fréquence cardiaque maximale à partir de l\'âge et apprend la fréquence cardiaque de repos à partir des mesures.</string>
-    <string name="age">Âge</string>
-    <string name="age_explication">Sert uniquement à estimer la fréquence cardiaque maximale (220 − âge).</string>
-    <string name="fc_max">Fréquence cardiaque maximale</string>
-    <string name="fc_max_explication">Valeur atteinte lors d\'un effort maximal. La renseigner si tu la connais ; sinon l\'estimation par l\'âge suffit.</string>
-    <string name="fc_repos">Fréquence cardiaque de repos</string>
-    <string name="fc_repos_explication">Mesurée au calme, au réveil. Laisse l\'app la trouver toute seule : elle apprend ta valeur basse au fil des jours.</string>
-    <string name="auto_estimer">Estimer automatiquement</string>
-    <string name="fc_max_auto_valeur">Automatique · environ %1$d bpm selon l\'âge</string>
-    <string name="fc_repos_auto_valeur">Automatique · apprise à partir des mesures</string>
+    <!-- Heart profile (optional) -->
+    <string name="profile">Profile</string>
+    <string name="profile_explanation">Optional: these values refine the estimate. With nothing entered, the app derives maximum heart rate from your age and learns resting heart rate from your readings.</string>
+    <string name="age">Age</string>
+    <string name="age_explanation">Only used to estimate maximum heart rate (220 − age).</string>
+    <string name="fc_max">Maximum heart rate</string>
+    <string name="max_hr_explanation">The value reached during all-out effort. Enter it if you know it; otherwise the age-based estimate is enough.</string>
+    <string name="fc_repos">Resting heart rate</string>
+    <string name="resting_hr_explanation">Measured at rest, on waking. Let the app find it: it learns your low value over the first days.</string>
+    <string name="auto_estimate">Estimate automatically</string>
+    <string name="max_hr_auto_value">Automatic · about %1$d bpm based on age</string>
+    <string name="resting_hr_auto_value">Automatic · learned from your readings</string>
 </resources>

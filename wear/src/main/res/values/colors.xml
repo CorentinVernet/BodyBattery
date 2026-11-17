@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="fond_wear">#0E1621</color>
-    <color name="texte_wear">#ECEFF1</color>
-    <color name="texte_secondaire_wear">#90A4AE</color>
-    <color name="accent_wear">#43A047</color>
+    <color name="background_watch">#0E1621</color>
+    <color name="text_watch">#ECEFF1</color>
+    <color name="text_secondary_watch">#90A4AE</color>
+    <color name="accent_watch">#43A047</color>
 </resources>

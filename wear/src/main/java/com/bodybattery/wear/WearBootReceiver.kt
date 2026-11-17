@@ -1,4 +1,4 @@
-package com.bodybattery
+package com.bodybattery.wear
 
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -6,11 +6,11 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.content.ContextCompat
 
-/** Relance le service après un redémarrage du téléphone. */
-class DemarrageReceiver : BroadcastReceiver() {
+/** Restarts collection after the watch reboots. */
+class WearBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
-        val i = Intent(context, BatteryService::class.java)
+        val i = Intent(context, CollectionService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             ContextCompat.startForegroundService(context, i)
         } else {

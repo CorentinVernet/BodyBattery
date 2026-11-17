@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <string name="app_name">Body Battery</string>
+
+    <!-- État de la liaison -->
+    <string name="waiting_for_watch">En attente de la montre…</string>
+    <string name="no_watch">Aucune montre connectée</string>
+    <string name="connection_unknown">Liaison inconnue</string>
+    <string name="connection_wifi">Connecté par Wi-Fi</string>
+    <string name="connection_bluetooth">Connecté par Bluetooth</string>
+    <string name="connection_none">Montre injoignable</string>
+
+    <string name="mode_charging">Recharge en cours</string>
+    <string name="mode_draining">Décharge en cours</string>
+    <string name="mode_sleeping">Sommeil détecté — recharge</string>
+    <string name="mode_stale">Données périmées</string>
+
+    <string name="last_reading">Dernière mesure à %1$s</string>
+    <string name="watch_not_worn">Montre non portée : la fréquence cardiaque n\'est pas mesurée. La jauge suit le mouvement seul.</string>
+
+    <!-- Nuit -->
+    <string name="night_title">Qualité de la nuit</string>
+    <string name="night_unknown">Aucune nuit enregistrée pour l\'instant.</string>
+    <string name="night_summary">%1$s de sommeil · récupération %2$d %%</string>
+    <string name="night_summary_current">%1$s en cours · récupération %2$d %%</string>
+    <string name="hours_minutes">%1$d h %2$02d</string>
+
+    <!-- Journée -->
+    <string name="day_title">Bilan de la journée</string>
+    <string name="balance_empty">Pas encore de données aujourd\'hui.</string>
+    <string name="balance_today">+%1$.0f chargés · −%2$.0f dépensés · bilan %3$+.0f</string>
+
+    <!-- Détails -->
+    <string name="detail">FC %1$s bpm · VFC %2$s ms · contrainte %3$s · %4$s pt/min</string>
+    <string name="diagnostic_reception">%1$d mesures reçues · %2$s</string>
+    <string name="no_packet_yet">en attente du premier paquet</string>
+    <string name="server_address">Serveur local : %1$s</string>
+    <string name="hint_phone">Ouvre aussi l\'app sur la montre et appuie sur « Démarrer la mesure ». Les mesures arrivent ensuite automatiquement, même écran éteint.</string>
+
+    <!-- Canal de notification -->
+    <string name="channel_name">Body Battery</string>
+    <string name="channel_description">Pourcentage de batterie corporelle en continu</string>
+    <string name="notification_text">%1$d %% — %2$s</string>
+
+    <!-- Paramètres -->
+    <string name="settings">Paramètres</string>
+    <string name="appearance">Apparence</string>
+    <string name="theme">Thème</string>
+    <string name="theme_system">Suivre le téléphone</string>
+    <string name="theme_dark">Sombre</string>
+    <string name="theme_light">Clair</string>
+    <string name="technical_details">Afficher les détails techniques</string>
+    <string name="technical_details_desc">Fréquence cardiaque, VFC, contrainte et canal utilisé</string>
+    <string name="about">À propos</string>
+    <string name="version">Version %1$s</string>
+    <string name="about_text">Batterie corporelle estimée à partir des capteurs de la montre. Projet open source.</string>
+    <string name="back">Retour</string>
+    <string name="language">Langue</string>
+    <string name="language_system">Langue du téléphone</string>
+    <string name="language_french">Français</string>
+    <string name="language_english">English</string>
+
+    <!-- Profil cardiaque (facultatif) -->
+    <string name="profile">Profil</string>
+    <string name="profile_explanation">Facultatif : ces valeurs affinent l\'estimation. Sans rien saisir, l\'app estime la fréquence cardiaque maximale à partir de l\'âge et apprend la fréquence cardiaque de repos à partir des mesures.</string>
+    <string name="age">Âge</string>
+    <string name="age_explanation">Sert uniquement à estimer la fréquence cardiaque maximale (220 − âge).</string>
+    <string name="fc_max">Fréquence cardiaque maximale</string>
+    <string name="max_hr_explanation">Valeur atteinte lors d\'un effort maximal. La renseigner si tu la connais ; sinon l\'estimation par l\'âge suffit.</string>
+    <string name="fc_repos">Fréquence cardiaque de repos</string>
+    <string name="resting_hr_explanation">Mesurée au calme, au réveil. Laisse l\'app la trouver toute seule : elle apprend ta valeur basse au fil des jours.</string>
+    <string name="auto_estimate">Estimer automatiquement</string>
+    <string name="max_hr_auto_value">Automatique · environ %1$d bpm selon l\'âge</string>
+    <string name="resting_hr_auto_value">Automatique · apprise à partir des mesures</string>
+</resources>

@@ -1,71 +1,124 @@
 package com.bodybattery
 
 import android.content.Context
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.edit
-import com.bodybattery.core.Reglages
+import androidx.core.os.LocaleListCompat
+import com.bodybattery.core.Settings
 
 /**
- * Préférences de l'application : profil et apparence.
+ * App preferences: heart profile, appearance and language.
  *
- * Le profil est **facultatif** : sans rien saisir, le moteur estime la FC max à
- * partir de l'âge et apprend la FC de repos à partir des mesures. Les champs
- * n'existent que pour affiner, ou pour figer une valeur connue.
+ * The heart profile is **optional**: with nothing entered, the engine derives
+ * maximum heart rate from age and learns resting heart rate from the readings.
+ * The fields exist only to refine those values, or to pin down a known one.
  */
 class Preferences(context: Context) {
 
     private val prefs = context.getSharedPreferences("body_battery", Context.MODE_PRIVATE)
 
-    // ---------------------------------------------------------------- profil
+    // ------------------------------------------------------------------ heart
 
     /**
-     * Âge en années. Sert uniquement à estimer la FC max (`220 − âge`) tant
-     * qu'aucune valeur mesurée n'est fournie.
+     * Age in years. Only used to estimate maximum heart rate (`220 − age`) as
+     * long as no measured value is supplied.
      */
     var age: Int
-        get() = prefs.getInt(CLE_AGE, AGE_PAR_DEFAUT)
-        set(v) = prefs.edit { putInt(CLE_AGE, v.coerceIn(10, 100)) }
+        get() = prefs.getInt(KEY_AGE, DEFAULT_AGE)
+        set(value) = prefs.edit { putInt(KEY_AGE, value.coerceIn(10, 100)) }
 
-    /** FC de repos en bpm, ou 0 pour la laisser s'apprendre toute seule. */
-    var fcRepos: Int
-        get() = prefs.getInt(CLE_FC_REPOS, 0)
-        set(v) = prefs.edit { putInt(CLE_FC_REPOS, if (v in 35..110) v else 0) }
+    /** Resting heart rate in bpm, or 0 to let the engine learn it. */
+    var restingHeartRate: Int
+        get() = prefs.getInt(KEY_RESTING_HR, 0)
+        set(value) = prefs.edit { putInt(KEY_RESTING_HR, if (value in 35..110) value else 0) }
 
-    /** FC max en bpm, ou 0 pour l'estimer à partir de l'âge. */
-    var fcMax: Int
-        get() = prefs.getInt(CLE_FC_MAX, 0)
-        set(v) = prefs.edit { putInt(CLE_FC_MAX, if (v > 100) v else 0) }
+    /** Maximum heart rate in bpm, or 0 to estimate it from age. */
+    var maxHeartRate: Int
+        get() = prefs.getInt(KEY_MAX_HR, 0)
+        set(value) = prefs.edit { putInt(KEY_MAX_HR, if (value > 100) value else 0) }
 
-    /** Construit les réglages du moteur à partir du profil. */
-    fun reglages(): Reglages = Reglages(
-        fcRepos = fcRepos.toDouble(),
-        fcMax = fcMax.toDouble(),
+    /** Builds the engine settings from the current profile. */
+    fun settings(): Settings = Settings(
+        restingHeartRate = restingHeartRate.toDouble(),
+        maxHeartRate = maxHeartRate.toDouble(),
         age = age,
     )
 
-    // -------------------------------------------------------------- apparence
+    // ------------------------------------------------------------- appearance
 
     var theme: Theme
-        get() = when (prefs.getString(CLE_THEME, Theme.SYSTEME.name)) {
-            Theme.SOMBRE.name -> Theme.SOMBRE
-            Theme.CLAIR.name -> Theme.CLAIR
-            else -> Theme.SYSTEME
+        get() = when (prefs.getString(KEY_THEME, Theme.SYSTEM.name)) {
+            Theme.DARK.name, LEGACY_THEME_DARK -> Theme.DARK
+            Theme.LIGHT.name, LEGACY_THEME_LIGHT -> Theme.LIGHT
+            else -> Theme.SYSTEM
         }
-        set(v) = prefs.edit { putString(CLE_THEME, v.name) }
+        set(value) = prefs.edit { putString(KEY_THEME, value.name) }
 
-    var detailsTechniques: Boolean
-        get() = prefs.getBoolean(CLE_DETAILS, false)
-        set(v) = prefs.edit { putBoolean(CLE_DETAILS, v) }
+    var showTechnicalDetails: Boolean
+        get() = prefs.getBoolean(KEY_DETAILS, false)
+        set(value) = prefs.edit { putBoolean(KEY_DETAILS, value) }
 
-    enum class Theme { SYSTEME, SOMBRE, CLAIR }
+    // --------------------------------------------------------------- language
+
+    /**
+     * Language of the app.
+     *
+     * [Language.SYSTEM] clears the override so Android picks the device
+     * language; the other values force a specific locale, whatever the phone is
+     * set to. French and English ship with the app, and any other system
+     * language simply falls back to English.
+     */
+    var language: Language
+        get() = when (prefs.getString(KEY_LANGUAGE, Language.SYSTEM.name)) {
+            Language.FRENCH.name -> Language.FRENCH
+            Language.ENGLISH.name -> Language.ENGLISH
+            else -> Language.SYSTEM
+        }
+        set(value) = prefs.edit { putString(KEY_LANGUAGE, value.name) }
+
+    enum class Theme { SYSTEM, DARK, LIGHT }
+
+    enum class Language { SYSTEM, FRENCH, ENGLISH }
 
     companion object {
-        /** Âge neutre : ni personnel, ni absurde pour l'estimation de la FC max. */
-        const val AGE_PAR_DEFAUT = 30
+        /** Neutral age: neither personal nor absurd for the max heart-rate estimate. */
+        const val DEFAULT_AGE = 30
 
-        private const val CLE_AGE = "age"
-        private const val CLE_FC_REPOS = "fc_repos"
-        private const val CLE_FC_MAX = "fc_max"
-        private const val CLE_THEME = "theme"
-        private const val CLE_DETAILS = "details"
+        /** BCP 47 tag for a forced language, or null to follow the system. */
+        fun languageTag(language: Language): String? = when (language) {
+            Language.FRENCH -> "fr"
+            Language.ENGLISH -> "en"
+            Language.SYSTEM -> null
+        }
+
+        /**
+         * Applies the language app-wide.
+         *
+         * `setApplicationLocales` recreates the running activities and also
+         * stores the choice, so the next launch keeps it — no extra code needed
+         * on Android 13+, and `AppLocalesMetadataHolderService` handles older
+         * versions (see the manifest).
+         */
+        fun applyLanguage(language: Language) {
+            val tag = languageTag(language)
+            val locales = if (tag == null) LocaleListCompat.getEmptyLocaleList()
+            else LocaleListCompat.forLanguageTags(tag)
+            if (AppCompatDelegate.getApplicationLocales() != locales) {
+                AppCompatDelegate.setApplicationLocales(locales)
+            }
+        }
+
+        private const val KEY_AGE = "age"
+        private const val KEY_RESTING_HR = "resting_hr"
+        private const val KEY_MAX_HR = "max_hr"
+        private const val KEY_THEME = "theme"
+        private const val KEY_DETAILS = "details"
+        private const val KEY_LANGUAGE = "language"
+
+        // Theme names written by builds that used French enum constants. Kept so
+        // an existing choice survives the switch to English, instead of silently
+        // falling back to the system theme.
+        private const val LEGACY_THEME_DARK = "SOMBRE"
+        private const val LEGACY_THEME_LIGHT = "CLAIR"
     }
 }

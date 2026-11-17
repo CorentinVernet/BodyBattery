@@ -9,11 +9,11 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
-import com.bodybattery.core.Mesure
-import com.bodybattery.core.Protocole
+import com.bodybattery.core.Reading
+import com.bodybattery.core.Protocol
 import com.bodybattery.core.etatVersJson
-import com.bodybattery.core.mesureDepuisJson
-import com.bodybattery.core.sequenceDepuisJson
+import com.bodybattery.core.readingFromJson
+import com.bodybattery.core.sequenceFromJson
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
@@ -25,363 +25,363 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Reçoit les mesures de la montre et met à jour la jauge.
+ * Receives readings from the watch and updates the gauge.
  *
- * Le service tourne en tâche de fond pour que la batterie continue de se
- * calculer quand l'app n'est pas à l'écran, et affiche une notification
- * discrète avec le pourcentage courant.
+ * The service runs in the background so the battery keeps being computed when
+ * the app is not on screen, and shows a discreet notification with the current
+ * percentage.
  */
 class BatteryService : WearableListenerService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var boucle: Job? = null
+    private var loop: Job? = null
 
     /**
-     * Écouteurs enregistrés à l'exécution, **en plus** de la déclaration du
-     * service dans le manifeste.
+     * Listeners registered at runtime, **in addition to** the service
+     * declaration in the manifest.
      *
-     * La déclaration dans le manifeste suffit normalement. Si la livraison ne
-     * se fait pas, cet enregistrement explicite reçoit les données par une autre
-     * voie et permet de savoir laquelle des deux fonctionne.
+     * The manifest declaration is normally enough. If delivery does not happen,
+     * this explicit registration receives the data through another route and
+     * shows which of the two works.
      */
-    private val ecouteurData =
+    private val dataListener =
         com.google.android.gms.wearable.DataClient.OnDataChangedListener { evenements ->
-            Log.i(TAG, "écouteur runtime : ${evenements.count} événement(s) de données")
+            Log.i(TAG, "runtime listener: ${evenements.count} data event(s)")
             onDataChanged(evenements)
         }
 
-    private val ecouteurMessage =
+    private val messageListener =
         com.google.android.gms.wearable.MessageClient.OnMessageReceivedListener { evenement ->
-            Log.i(TAG, "écouteur runtime : message ${evenement.path}")
+            Log.i(TAG, "runtime listener: message ${evenement.path}")
             onMessageReceived(evenement)
         }
 
     /**
-     * Canal de secours : la montre poste ses mesures en HTTP sur le réseau
-     * local. Utilisé quand le Data Layer ne livre pas.
+     * Fallback channel: the watch posts its readings over HTTP on the local
+     * network. Used when the Data Layer does not deliver.
      */
-    private var serveur: ServeurMesures? = null
-    private var tachePublicationIp: Job? = null
+    private var server: MeasurementServer? = null
+    private var addressPublishingJob: Job? = null
 
-    /** Annonce DNS-SD du serveur, pour que la montre le trouve seule. */
-    private var annonce: AnnonceNsd? = null
+    /** DNS-SD advertisement of the server, so the watch finds it on its own. */
+    private var advertiser: NsdAdvertiser? = null
 
-    private fun enregistrerEcouteurs() {
+    private fun registerListeners() {
         try {
             val data = Wearable.getDataClient(this)
-            data.addListener(ecouteurData)
-                .addOnSuccessListener { Log.i(TAG, "écouteur DataClient enregistré") }
-                .addOnFailureListener { Log.w(TAG, "écouteur DataClient refusé : ${it.message}") }
+            data.addListener(dataListener)
+                .addOnSuccessListener { Log.i(TAG, "DataClient listener registered") }
+                .addOnFailureListener { Log.w(TAG, "DataClient listener refused: ${it.message}") }
             Wearable.getMessageClient(this)
-                .addListener(ecouteurMessage)
-                .addOnSuccessListener { Log.i(TAG, "écouteur MessageClient enregistré") }
-                .addOnFailureListener { Log.w(TAG, "écouteur MessageClient refusé : ${it.message}") }
+                .addListener(messageListener)
+                .addOnSuccessListener { Log.i(TAG, "MessageClient listener registered") }
+                .addOnFailureListener { Log.w(TAG, "MessageClient listener refused: ${it.message}") }
         } catch (e: Exception) {
-            Log.w(TAG, "enregistrement des écouteurs impossible : ${e.message}")
+            Log.w(TAG, "listener registration failed: ${e.message}")
         }
     }
 
-    private fun retirerEcouteurs() {
+    private fun removeListeners() {
         try {
-            Wearable.getDataClient(this).removeListener(ecouteurData)
-            Wearable.getMessageClient(this).removeListener(ecouteurMessage)
+            Wearable.getDataClient(this).removeListener(dataListener)
+            Wearable.getMessageClient(this).removeListener(messageListener)
         } catch (_: Exception) {
         }
     }
 
     override fun onCreate() {
         super.onCreate()
-        EtatPartage.initialiser(this)
-        demarrerPremierPlan()
-        declarerCapacite()
-        enregistrerEcouteurs()
-        demarrerServeurLocal()
-        // Les éléments écrits pendant que l'app était fermée sont encore là.
+        SharedState.initialise(this)
+        startForeground()
+        declareCapability()
+        registerListeners()
+        startLocalServer()
+        // Items written while the app was closed are still there.
         scope.launch {
             delay(1_500)
-            rattraperElementsEnAttente()
+            catchUpPendingItems()
         }
-        boucle = scope.launch {
+        loop = scope.launch {
             var tours = 0
             while (true) {
                 delay(10_000)
                 tours++
-                // Relire régulièrement les éléments écrits par la montre rend la
-                // liaison indépendante de la livraison par le système : même si
-                // l'événement n'arrive pas, la mesure finit par être lue.
-                // Relecture toutes les 10 s : c'est ce qui fait fonctionner la liaison
-                // hors Wi-Fi (la montre bascule sur le Data Layer Bluetooth).
-                rattraperElementsEnAttente()
-                EtatPartage.rafraichir()
-                majNotification()
+                // Re-reading the items written by the watch regularly makes the
+                // link independent of delivery by the system: even if the event
+                // never arrives, the reading still gets read.
+                // Re-read every 10 s: this is what keeps the link working
+                // off Wi-Fi (the watch falls back to the Bluetooth Data Layer).
+                catchUpPendingItems()
+                SharedState.refresh()
+                updateNotification()
             }
         }
     }
 
     /**
-     * Déclare la capacité « body_battery_phone » à l'exécution.
+     * Declares the "body_battery_phone" capability at runtime.
      *
-     * Le fichier `res/values/wear.xml` la déclare déjà au démarrage du
-     * processus, mais l'appel explicite garantit qu'elle est visible même si le
-     * processus Play Services s'est initialisé avant.
+     * The `res/values/wear.xml` queue already declares it when the process
+     * starts, but the explicit call guarantees it is visible even if the Play
+     * Services process initialised earlier.
      */
-    private fun declarerCapacite() {
+    private fun declareCapability() {
         try {
             Wearable.getCapabilityClient(this)
-                .addLocalCapability(CAPACITE_TELEPHONE)
-                .addOnSuccessListener { Log.i(TAG, "capacité $CAPACITE_TELEPHONE déclarée") }
+                .addLocalCapability(PHONE_CAPABILITY)
+                .addOnSuccessListener { Log.i(TAG, "capability $PHONE_CAPABILITY declared") }
                 .addOnFailureListener {
-                    // 4006 = DUPLICATE_CAPABILITY : le fichier `wear.xml` l'a déjà
-                    // déclarée. Ce n'est pas une erreur.
+                    // 4006 = DUPLICATE_CAPABILITY: the `wear.xml` queue already
+                    // declared it. This is not an error.
                     if (it.message?.contains("DUPLICATE") == true) {
-                        Log.i(TAG, "capacité $CAPACITE_TELEPHONE déjà déclarée")
+                        Log.i(TAG, "capability $PHONE_CAPABILITY already declared")
                     } else {
-                        Log.w(TAG, "capacité refusée : ${it.message}")
+                        Log.w(TAG, "capability refused: ${it.message}")
                     }
                 }
         } catch (e: Exception) {
-            Log.w(TAG, "capacité indisponible : ${e.message}")
+            Log.w(TAG, "capability unavailable: ${e.message}")
         }
     }
 
     /**
-     * Ouvre le serveur local et publie l'adresse du téléphone dans le Data
-     * Layer, pour que la montre sache où poster.
+     * Opens the local server and publishes the phone's address to the Data
+     * Layer, so the watch knows where to post.
      */
-    private fun demarrerServeurLocal() {
-        val s = ServeurMesures(
-            onMesure = { mesure ->
-                EtatPartage.surMesure(mesure, System.currentTimeMillis())
-                repondreAMontre()
-                majNotification()
+    private fun startLocalServer() {
+        val s = MeasurementServer(
+            onReading = { reading ->
+                SharedState.onReading(reading, System.currentTimeMillis())
+                replyToWatch()
+                updateNotification()
             },
             etatCourant = {
-                EtatPartage.etat?.let { etatVersJson(it) } ?: """{"erreur":"pas encore d'état"}"""
+                SharedState.state?.let { etatVersJson(it) } ?: """{"error":"no state yet"}"""
             },
         )
-        serveur = s
-        s.demarrer()
+        server = s
+        s.start()
 
-        // Annonce DNS-SD : c'est ce qui permet à la montre de trouver le
-        // téléphone, et sur quel port, sans qu'aucune adresse soit configurée.
-        annonce = AnnonceNsd(this)
-        annonce?.demarrer(s.portEffectif)
+        // DNS-SD advertisement: this is what lets the watch find the phone, and
+        // on which port, without any address being configured.
+        advertiser = NsdAdvertiser(this)
+        advertiser?.start(s.portEffectif)
 
-        // On affiche l'adresse en clair sur l'écran principal : utile pour
-        // diagnostiquer, et pour un test HTTP depuis un ordinateur.
-        EtatPartage.adresseServeur =
-            s.adresseLocale()?.let { "$it:${s.portEffectif}" } ?: ""
-        EtatPartage.signaler("serveur local sur ${EtatPartage.adresseServeur}")
+        // The address is shown in plain text on the main screen: useful for
+        // diagnosing, and for an HTTP test from a computer.
+        SharedState.serverAddress =
+            s.localAddress()?.let { "$it:${s.portEffectif}" } ?: ""
+        SharedState.report("local server at ${SharedState.serverAddress}")
 
-        // Publication répétée de l'adresse dans le Data Layer : canal
-        // d'amorçage, quand il veut bien fonctionner.
-        tachePublicationIp = scope.launch {
+        // Repeated publication of the address to the Data Layer: a bootstrap
+        // channel, for when it feels like working.
+        addressPublishingJob = scope.launch {
             while (true) {
-                val ip = s.adresseLocale()
-                if (ip != null) publierAdresse(ip, s.portEffectif)
+                val ip = s.localAddress()
+                if (ip != null) publishAddress(ip, s.portEffectif)
                 delay(30_000)
             }
         }
     }
 
-    /** Écrit l'adresse du serveur dans le Data Layer, lu par la montre. */
-    private fun publierAdresse(ip: String, port: Int) {
+    /** Writes the server address to the Data Layer, where the watch reads it. */
+    private fun publishAddress(ip: String, port: Int) {
         if (port <= 0) return
         try {
-            val charge = """{"ip":"$ip","port":$port}"""
+            val payload = """{"ip":"$ip","port":$port}"""
             val requete = com.google.android.gms.wearable.PutDataRequest
-                .create(Protocole.CHEMIN_ADRESSE)
-                .setData(charge.toByteArray())
+                .create(Protocol.ADDRESS_PATH)
+                .setData(payload.toByteArray())
             Wearable.getDataClient(this).putDataItem(requete)
                 .addOnSuccessListener {
-                    Log.i(TAG, "adresse publiée : $ip:$port")
+                    Log.i(TAG, "address published: $ip:$port")
                 }
                 .addOnFailureListener {
-                    Log.w(TAG, "publication de l'adresse refusée : ${it.message}")
+                    Log.w(TAG, "address publication refused: ${it.message}")
                 }
         } catch (e: Exception) {
-            Log.w(TAG, "publication impossible : ${e.message}")
+            Log.w(TAG, "publication failed: ${e.message}")
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // WearableListenerService démarre aussi ce service pour les messages.
-        // On ne surcharge pas onBind : sa liaison interne doit rester intacte.
-        EtatPartage.initialiser(this)
+        // WearableListenerService also starts this service for messages.
+        // onBind is deliberately not overridden: its internal binding must stay intact.
+        SharedState.initialise(this)
         return START_STICKY
     }
 
     override fun onMessageReceived(event: MessageEvent) {
-        EtatPartage.signaler("message ${event.path} reçu (${event.data.size} o)")
-        Log.i(TAG, "message reçu : chemin=${event.path} (${event.data.size} octets) " +
-            "de ${event.sourceNodeId}")
+        SharedState.report("message ${event.path} received (${event.data.size} bytes)")
+        Log.i(TAG, "message received: path=${event.path} (${event.data.size} bytes) " +
+            "from ${event.sourceNodeId}")
         try {
-            // La montre demande où poster : on republie immédiatement.
-            if (event.path == Protocole.CHEMIN_DEMANDE_ADRESSE) {
-                serveur?.let { s -> s.adresseLocale()?.let { publierAdresse(it, s.portEffectif) } }
+            // The watch is asking where to post: republish immediately.
+            if (event.path == Protocol.ADDRESS_REQUEST_PATH) {
+                server?.let { s -> s.localAddress()?.let { publishAddress(it, s.portEffectif) } }
                 return
             }
-            if (event.path != Protocole.CHEMIN_MESURE) return
-            val mesure: Mesure = mesureDepuisJson(String(event.data)) ?: run {
-                Log.w(TAG, "message illisible (${event.data.size} octets)")
+            if (event.path != Protocol.MEASUREMENT_PATH) return
+            val reading: Reading = readingFromJson(String(event.data)) ?: run {
+                Log.w(TAG, "unreadable message (${event.data.size} bytes)")
                 return
             }
-            EtatPartage.surMesure(mesure, System.currentTimeMillis())
-            Log.i(TAG, "mesure intégrée (message) : fc=${mesure.fc}")
-            repondreAMontre()
-            majNotification()
+            SharedState.onReading(reading, System.currentTimeMillis())
+            Log.i(TAG, "reading integrated (message): heartRate=${reading.heartRate}")
+            replyToWatch()
+            updateNotification()
         } catch (e: Exception) {
-            Log.e(TAG, "traitement du message impossible", e)
+            Log.e(TAG, "message processing failed", e)
         }
     }
 
-    /** Appelé par le Data Layer quand la montre devient joignable. */
+    /** Called by the Data Layer when the watch becomes reachable. */
     override fun onPeerConnected(node: com.google.android.gms.wearable.Node) {
-        Log.i(TAG, "montre connectée : ${node.displayName} / ${node.id}")
+        Log.i(TAG, "watch connected: ${node.displayName} / ${node.id}")
     }
 
     /**
-     * Réception des mesures par le Data Layer.
+     * Receives readings through the Data Layer.
      *
-     * La montre écrit des éléments de données (pas des messages) : le système
-     * les conserve et nous les livre même si l'app était fermée. C'est ce qui
-     * rend la liaison fiable — un message, lui, se perd si personne n'écoute.
+     * The watch writes data items (rather than messages): the system keeps them
+     * and delivers them to us even if the app was closed. That is what makes
+     * the link reliable — a message, by contrast, is lost when nobody is listening.
      */
     override fun onDataChanged(events: com.google.android.gms.wearable.DataEventBuffer) {
-        val tous = events.toList()
-        val aLire = tous
+        val all = events.toList()
+        val toRead = all
             .filter { it.type == com.google.android.gms.wearable.DataEvent.TYPE_CHANGED }
-            .filter { Protocole.estCheminMesure(it.dataItem.uri.path) }
-        Log.i(TAG, "onDataChanged : ${tous.size} événement(s), ${aLire.size} mesure(s)")
-        if (aLire.isEmpty()) return
-        val traites = traiterElements(aLire.map { it.dataItem }, "événement")
+            .filter { Protocol.isMeasurementPath(it.dataItem.uri.path) }
+        Log.i(TAG, "onDataChanged: ${all.size} event(s), ${toRead.size} reading(s)")
+        if (toRead.isEmpty()) return
+        val traites = processItems(toRead.map { it.dataItem }, "event")
         if (traites > 0) {
-            repondreAMontre()
-            majNotification()
+            replyToWatch()
+            updateNotification()
         }
     }
 
     /**
-     * Relit puis **efface** les éléments en attente.
+     * Re-reads the pending items, then **deletes** them.
      *
-     * L'effacement a deux rôles : il évite de retraiter les mêmes mesures au
-     * prochain cycle, et il rend la livraison observable — un élément qui
-     * disparaît après lecture prouve que le téléphone l'a bien reçu.
+     * Deletion serves two purposes: it avoids processing the same readings
+     * again on the next cycle, and it makes delivery observable — an item that
+     * disappears after being read proves the phone really received it.
      *
-     * Appelé toutes les 10 s : c'est aussi ce qui rend la liaison utilisable
-     * **hors du Wi-Fi**, quand la montre bascule sur le Data Layer (Bluetooth).
+     * Called every 10 s: this is also what makes the link usable **off
+     * Wi-Fi**, when the watch falls back to the Data Layer (Bluetooth).
      */
-    private fun rattraperElementsEnAttente() {
-        // Une requête déjà en cours : on ne l'empile pas, on attend la suivante.
+    private fun catchUpPendingItems() {
+        // A request is already in flight: do not stack another, wait for the next one.
         if (lectureEnCours.get()) return
         lectureEnCours.set(true)
         try {
             Wearable.getDataClient(this).dataItems
                 .addOnSuccessListener { elements ->
                     lectureEnCours.set(false)
-                    val liste = elements.toList()
-                    val mesures = liste.filter { Protocole.estCheminMesure(it.uri.path) }
-                    if (mesures.isEmpty()) {
-                        // Aucune mesure en attente n'est pas une anomalie : c'est
-                        // le cas normal quand la montre passe par le Wi-Fi, qui
-                        // livre directement sans rien déposer dans le Data Layer.
-                        Log.d(TAG, "Data Layer : ${liste.size} élément(s), aucune mesure")
+                    val items = elements.toList()
+                    val readings = items.filter { Protocol.isMeasurementPath(it.uri.path) }
+                    if (readings.isEmpty()) {
+                        // No pending reading is not an anomaly: it is the normal
+                        // case when the watch goes through Wi-Fi, which delivers
+                        // directly without dropping anything into the Data Layer.
+                        Log.d(TAG, "Data Layer: ${items.size} item(s), no reading")
                         return@addOnSuccessListener
                     }
-                    val traites = traiterElements(mesures, "lecture")
+                    val traites = processItems(readings, "read")
                     if (traites > 0) {
-                        EtatPartage.signaler("$traites mesure(s) reçue(s) par Bluetooth")
-                        repondreAMontre()
-                        majNotification()
+                        SharedState.report("$traites reading(s) received over Bluetooth")
+                        replyToWatch()
+                        updateNotification()
                     }
                 }
                 .addOnFailureListener {
                     lectureEnCours.set(false)
-                    Log.w(TAG, "lecture impossible : ${it.message}")
-                    EtatPartage.signaler("lecture impossible : ${it.message}")
+                    Log.w(TAG, "read failed: ${it.message}")
+                    SharedState.report("read failed: ${it.message}")
                 }
         } catch (e: Exception) {
             lectureEnCours.set(false)
-            Log.w(TAG, "lecture indisponible : ${e.message}")
-            EtatPartage.signaler("Data Layer indisponible : ${e.message}")
+            Log.w(TAG, "read unavailable: ${e.message}")
+            SharedState.report("Data Layer unavailable: ${e.message}")
         }
     }
 
-    /** Empêche d'empiler les lectures du Data Layer. */
+    /** Prevents Data Layer reads from stacking up. */
     private val lectureEnCours = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /**
-     * Traite les éléments dans l'ordre des séquences puis les efface.
+     * Processes items in sequence order, then deletes them.
      *
-     * Le tri est essentiel : le Data Layer ne garantit pas l'ordre de
-     * livraison, et intégrer une mesure ancienne après une récente ferait
-     * reculer la jauge.
+     * Sorting is essential: the Data Layer does not guarantee delivery order,
+     * and integrating an old reading after a recent one would make the gauge
+     * go backwards.
      */
-    private fun traiterElements(
+    private fun processItems(
         elements: List<com.google.android.gms.wearable.DataItem>,
-        origine: String,
+        origin: String,
     ): Int {
-        val tries = elements.sortedBy { sequenceDepuisJson(String(it.data ?: ByteArray(0))) }
+        val tries = elements.sortedBy { sequenceFromJson(String(it.data ?: ByteArray(0))) }
         val client = Wearable.getDataClient(this)
         var traites = 0
         for (element in tries) {
-            val texte = element.data?.let { String(it) } ?: continue
-            if (integrer(texte, origine)) traites++
-            // Qu'il ait été retenu ou non, l'élément a été vu : on l'efface.
+            val text = element.data?.let { String(it) } ?: continue
+            if (integrate(text, origin)) traites++
+            // Whether it was kept or not, the item has been seen: delete it.
             client.deleteDataItems(element.uri)
-                .addOnFailureListener { Log.w(TAG, "effacement impossible : ${it.message}") }
+                .addOnFailureListener { Log.w(TAG, "deletion failed: ${it.message}") }
         }
         return traites
     }
 
     /**
-     * Intègre un élément s'il est plus récent que le dernier traité.
+     * Integrates an item if it is more recent than the last one processed.
      *
-     * Le Data Layer ne conserve que le dernier élément par chemin : au
-     * démarrage, le rattrapage peut relire une mesure déjà traitée. Le numéro de
-     * séquence et la date d'envoi évitent de la compter deux fois.
+     * The Data Layer keeps only the last item per path: on startup, catch-up
+     * may re-read a reading that was already processed. The sequence number and
+     * the send timestamp prevent counting it twice.
      */
-    private fun integrer(texte: String, origine: String): Boolean {
-        val mesure = mesureDepuisJson(texte) ?: run {
-            Log.w(TAG, "élément illisible (${texte.length} car.)")
+    private fun integrate(text: String, origin: String): Boolean {
+        val reading = readingFromJson(text) ?: run {
+            Log.w(TAG, "unreadable item (${text.length} chars)")
             return false
         }
         val envoiMs = try {
-            org.json.JSONObject(texte).optLong("t", 0L)
+            org.json.JSONObject(text).optLong("t", 0L)
         } catch (e: Exception) {
             0L
         }
         if (envoiMs in 1..derniereMesureMs) {
-            Log.d(TAG, "$origine : mesure déjà traitée (t=$envoiMs)")
+            Log.d(TAG, "$origin: reading already processed (t=$envoiMs)")
             return false
         }
         derniereMesureMs = envoiMs
-        EtatPartage.surMesure(mesure, System.currentTimeMillis())
-        Log.i(TAG, "$origine : fc=${mesure.fc} act=%.2f -> %d %%"
-            .format(mesure.activite, EtatPartage.etat?.pourcentage ?: 0))
+        SharedState.onReading(reading, System.currentTimeMillis())
+        Log.i(TAG, "$origin: heartRate=${reading.heartRate} act=%.2f -> %d %%"
+            .format(reading.activity, SharedState.state?.percentage ?: 0))
         return true
     }
 
     private var derniereMesureMs = 0L
 
-    /** Renvoie l'état à la montre : elle peut ainsi afficher la même jauge. */
-    private fun repondreAMontre() {
-        val e = EtatPartage.etat ?: return
-        val charge = etatVersJson(e).toByteArray()
+    /** Sends the state back to the watch, so it can show the same gauge. */
+    private fun replyToWatch() {
+        val e = SharedState.state ?: return
+        val payload = etatVersJson(e).toByteArray()
         val messages = Wearable.getMessageClient(this)
         Wearable.getNodeClient(this).connectedNodes
-            .addOnSuccessListener { noeuds ->
-                noeuds.filter { it.isNearby }.forEach { noeud ->
-                    messages.sendMessage(noeud.id, Protocole.CHEMIN_ETAT, charge)
+            .addOnSuccessListener { nodes ->
+                nodes.filter { it.isNearby }.forEach { node ->
+                    messages.sendMessage(node.id, Protocol.STATE_PATH, payload)
                         .addOnFailureListener { err ->
-                            Log.w(TAG, "envoi état à la montre : ${err.message}")
+                            Log.w(TAG, "sending state to the watch: ${err.message}")
                         }
                 }
             }
-            .addOnFailureListener { Log.w(TAG, "montres injoignables : ${it.message}") }
+            .addOnFailureListener { Log.w(TAG, "watches unreachable: ${it.message}") }
     }
 
-    private fun demarrerPremierPlan() {
+    private fun startForeground() {
         val canal = "body_battery"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(NotificationManager::class.java)
@@ -389,30 +389,30 @@ class BatteryService : WearableListenerService() {
                 nm.createNotificationChannel(
                     NotificationChannel(
                         canal,
-                        getString(R.string.canal_notification),
+                        getString(R.string.channel_name),
                         NotificationManager.IMPORTANCE_LOW,
-                    ).apply { description = getString(R.string.canal_notification_desc) }
+                    ).apply { description = getString(R.string.channel_description) }
                 )
             }
         }
-        // Le service peut être démarré par le système pour livrer un message
-        // Wear alors que l'app est en arrière-plan ; Android refuse alors la
-        // promotion en service de premier plan. Ce n'est pas fatal : le service
-        // reste vivant assez longtemps pour traiter le message.
+        // The system may start the service to deliver a Wear message while the
+        // app is in the background; Android then refuses promotion to a
+        // foreground service. This is not fatal: the service stays alive long
+        // enough to process the message.
         try {
-            startForeground(ID_NOTIFICATION, construireNotification())
+            startForeground(NOTIFICATION_ID, construireNotification())
         } catch (e: Exception) {
-            Log.w(TAG, "service de premier plan refusé (${e.javaClass.simpleName}) ; " +
-                "la réception continue tant que le service est vivant")
+            Log.w(TAG, "foreground service refused (${e.javaClass.simpleName}); " +
+                "reception continues as long as the service is alive")
         }
     }
 
     private fun construireNotification(): Notification {
-        val e = EtatPartage.etat
-        val texte = if (e == null) {
-            getString(R.string.en_attente_montre)
+        val e = SharedState.state
+        val text = if (e == null) {
+            getString(R.string.waiting_for_watch)
         } else {
-            getString(R.string.notif_texte, e.pourcentage, descriptionCourte(e))
+            getString(R.string.notification_text, e.percentage, descriptionCourte(e))
         }
         val pi = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
@@ -420,43 +420,43 @@ class BatteryService : WearableListenerService() {
         )
         return NotificationCompat.Builder(this, "body_battery")
             .setContentTitle(getString(R.string.app_name))
-            .setContentText(texte)
-            .setSmallIcon(R.drawable.ic_batterie)
+            .setContentText(text)
+            .setSmallIcon(R.drawable.ic_battery)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(pi)
             .build()
     }
 
-    private fun descriptionCourte(e: com.bodybattery.core.EtatBatterie): String = when {
-        !e.donneesRecues -> getString(R.string.mode_perime)
-        e.phase == com.bodybattery.core.Phase.SOMMEIL -> getString(R.string.mode_sommeil)
-        e.tendanceParMin >= 0 -> getString(R.string.mode_recharge)
-        else -> getString(R.string.mode_decharge)
+    private fun descriptionCourte(e: com.bodybattery.core.BatteryState): String = when {
+        !e.dataReceived -> getString(R.string.mode_stale)
+        e.phase == com.bodybattery.core.Phase.ASLEEP -> getString(R.string.mode_sleeping)
+        e.trendPerMin >= 0 -> getString(R.string.mode_charging)
+        else -> getString(R.string.mode_draining)
     }
 
-    private fun majNotification() {
+    private fun updateNotification() {
         try {
             val nm = getSystemService(NotificationManager::class.java)
-            nm.notify(ID_NOTIFICATION, construireNotification())
+            nm.notify(NOTIFICATION_ID, construireNotification())
         } catch (_: Exception) {
         }
     }
 
     override fun onDestroy() {
-        retirerEcouteurs()
-        annonce?.arreter()
-        serveur?.arreter()
-        tachePublicationIp?.cancel()
-        boucle?.cancel()
+        removeListeners()
+        advertiser?.stop()
+        server?.stop()
+        addressPublishingJob?.cancel()
+        loop?.cancel()
         super.onDestroy()
     }
 
     companion object {
         private const val TAG = "BatteryService"
-        const val ID_NOTIFICATION = 42
+        const val NOTIFICATION_ID = 42
 
-        /** Doit correspondre à `CAPACITE_TELEPHONE` du module montre. */
-        const val CAPACITE_TELEPHONE = "body_battery_phone"
+        /** Must match `PHONE_CAPABILITY` in the watch module. */
+        const val PHONE_CAPABILITY = "body_battery_phone"
     }
 }

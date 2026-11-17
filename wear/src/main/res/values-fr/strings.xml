@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Body Battery</string>
+
+    <string name="start">Démarrer la mesure</string>
+    <string name="stop">Arrêter la mesure</string>
+    <string name="collection_stopped">Mesure arrêtée</string>
+    <string name="collection_running">Mesure en cours</string>
+    <string name="waiting_for_phone">En attente du téléphone…</string>
+    <string name="phase_sleeping">Sommeil détecté — recharge</string>
+    <string name="charging">Recharge en cours</string>
+    <string name="draining">Décharge en cours</string>
+    <string name="packets_sent">%1$d mesures envoyées au téléphone</string>
+    <string name="diagnostic">%1$d envoyées · %2$s</string>
+    <string name="sent_and_received">%1$d envoyées, %2$d reçues par le téléphone</string>
+    <string name="hint_watch">Appuie sur « Démarrer la mesure » et laisse l\'app ouverte une fois. Le téléphone calcule la jauge et te renvoie le pourcentage ici.</string>
+    <string name="watch_not_worn">Montre non portée : la fréquence cardiaque n\'est pas mesurable. La jauge suit le mouvement seul.</string>
+    <string name="permissions_denied">Permissions refusées : %1$s</string>
+    <string name="channel_name">Body Battery — mesure</string>
+</resources>

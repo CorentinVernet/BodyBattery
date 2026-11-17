@@ -14,22 +14,22 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 
 /**
- * Écran de la montre : démarre ou arrête la collecte et affiche la jauge
- * renvoyée par le téléphone (aller-retour du Data Layer).
+ * Watch screen: starts or stops collection and displays the gauge sent back by
+ * the phone (round trip through the Data Layer).
  */
 class WatchActivity : AppCompatActivity() {
 
-    private lateinit var batterie: BatterieWearView
+    private lateinit var battery: WearBatteryView
     private lateinit var tvStatut: TextView
     private lateinit var tvDetail: TextView
-    private lateinit var bouton: Button
+    private lateinit var button: Button
 
-    private var enMarche = false
+    private var running = false
     private val handler = Handler(Looper.getMainLooper())
 
-    // L'écran n'a pas besoin d'être rafraîchi souvent : la jauge bouge de
-    // quelques points par heure. Un rafraîchissement toutes les 30 s suffit et
-    // évite de réveiller l'écran pour rien.
+    // The screen does not need to be refreshed often: the gauge moves by a few
+    // points per hour. A refresh every 30 s is enough and avoids waking the
+    // screen for nothing.
     private val maj = object : Runnable {
         override fun run() {
             afficherEtat()
@@ -41,31 +41,31 @@ class WatchActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_watch)
 
-        batterie = findViewById(R.id.w_batterie)
+        battery = findViewById(R.id.w_batterie)
         tvStatut = findViewById(R.id.w_statut)
         tvDetail = findViewById(R.id.w_detail)
-        bouton = findViewById(R.id.w_bouton)
+        button = findViewById(R.id.w_bouton)
 
-        bouton.setOnClickListener { if (enMarche) arreter() else demarrer() }
+        button.setOnClickListener { if (running) stop() else start() }
         demanderPermissions()
         afficherEtat()
     }
 
     /**
-     * Démarre la collecte sans intervention si elle ne tourne pas déjà.
+     * Starts collection with no intervention if it is not already running.
      *
-     * Une batterie corporelle n'a de sens que si elle mesure en continu : on ne
-     * peut pas demander à quelqu'un de penser à appuyer sur un bouton chaque
-     * fois. Le bouton reste là pour arrêter ou relancer.
+     * A body battery only makes sense if it measures continuously: you cannot
+     * ask someone to remember to press a button every time. The button is there
+     * to stop or restart it.
      *
-     * On attend que les permissions soient accordées : démarrer avant ne
-     * servirait à rien, la fréquence cardiaque serait refusée.
+     * We wait for permissions to be granted: starting before that would be
+     * pointless, the heart rate would be refused.
      */
     private fun demarrerSiNecessaire() {
-        if (EtatMontre.collecteEnCours) return
+        if (WatchState.collecteEnCours) return
         if (!permissionsAccordees()) return
-        ContextCompat.startForegroundService(this, Intent(this, CollecteService::class.java))
-        enMarche = true
+        ContextCompat.startForegroundService(this, Intent(this, CollectionService::class.java))
+        running = true
         afficherEtat()
     }
 
@@ -75,17 +75,17 @@ class WatchActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // L'état est déduit du service réel : le drapeau en mémoire serait perdu
-        // si l'activité est recréée, et le bouton afficherait « Démarrer » alors
-        // que la collecte tourne déjà.
-        enMarche = serviceEnCours()
+        // The state is derived from the actual service: the in-memory flag would
+        // be lost if the activity is recreated, and the button would show
+        // "Start" while collection is already running.
+        running = serviceEnCours()
         demarrerSiNecessaire()
         handler.removeCallbacks(maj)
         handler.post(maj)
     }
 
-    /** Vrai si notre service de collecte est en cours d'exécution. */
-    private fun serviceEnCours(): Boolean = EtatMontre.collecteEnCours
+    /** True if our collection service is running. */
+    private fun serviceEnCours(): Boolean = WatchState.collecteEnCours
 
     override fun onPause() {
         super.onPause()
@@ -96,8 +96,8 @@ class WatchActivity : AppCompatActivity() {
         val voulues = mutableListOf(
             Manifest.permission.BODY_SENSORS,
             Manifest.permission.ACTIVITY_RECOGNITION,
-            // Wear OS 5 exige ces permissions Health Services dédiées : sans
-            // elles la fréquence cardiaque est refusée, même avec BODY_SENSORS.
+            // Wear OS 5 requires these dedicated Health Services permissions:
+            // without them the heart rate is refused, even with BODY_SENSORS.
             "android.permission.health.READ_HEART_RATE",
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -114,54 +114,54 @@ class WatchActivity : AppCompatActivity() {
         }
     }
 
-    private fun demarrer() {
-        ContextCompat.startForegroundService(this, Intent(this, CollecteService::class.java))
-        enMarche = true
+    private fun start() {
+        ContextCompat.startForegroundService(this, Intent(this, CollectionService::class.java))
+        running = true
         afficherEtat()
     }
 
-    private fun arreter() {
-        stopService(Intent(this, CollecteService::class.java))
-        enMarche = false
+    private fun stop() {
+        stopService(Intent(this, CollectionService::class.java))
+        running = false
         afficherEtat()
     }
 
-    /** Affiche la jauge renvoyée par le téléphone, ou l'état de la collecte. */
+    /** Displays the gauge sent back by the phone, or the collection state. */
     private fun afficherEtat() {
-        bouton.text = if (enMarche) getString(R.string.arreter) else getString(R.string.demarrer)
-        val e = EtatMontre.dernierEtat
+        button.text = if (running) getString(R.string.stop) else getString(R.string.start)
+        val e = WatchState.dernierEtat
 
         if (e != null && e.tMs > 0) {
-            val sommeil = e.phase == com.bodybattery.core.Phase.SOMMEIL
-            batterie.maj(e.niveau, sommeil)
+            val sommeil = e.phase == com.bodybattery.core.Phase.ASLEEP
+            battery.maj(e.level, sommeil)
             tvStatut.text = when {
-                sommeil -> getString(R.string.phase_sommeil)
-                e.tendanceParMin >= 0.0 -> getString(R.string.en_charge)
-                else -> getString(R.string.en_decharge)
+                sommeil -> getString(R.string.phase_sleeping)
+                e.trendPerMin >= 0.0 -> getString(R.string.charging)
+                else -> getString(R.string.draining)
             }
         } else {
-            batterie.maj(0.0, false)
-            tvStatut.text = if (enMarche) getString(R.string.en_attente_telephone)
-            else getString(R.string.collecte_arretee)
+            battery.maj(0.0, false)
+            tvStatut.text = if (running) getString(R.string.waiting_for_phone)
+            else getString(R.string.collection_stopped)
         }
 
-        val envoyes = EtatMontre.nbPaquetsEnvoyes
-        val recus = EtatMontre.accusesRecus
-        val diagnostic = EtatMontre.dernierMessage
+        val sent = WatchState.nbPaquetsEnvoyes
+        val received = WatchState.accusesRecus
+        val diagnostic = WatchState.lastMessage
 
-        // On privilégie un total cumulé, lisible, et on n'affiche le message
-        // brut du service que lorsqu'il apporte une information utile.
-        val lignes = mutableListOf<String>()
-        if (enMarche) {
-            lignes += getString(R.string.envoyees_et_recues, envoyes, recus)
-            if (EtatMontre.montreNonPortee) {
-                lignes += getString(R.string.montre_non_portee)
-            } else if (diagnostic.isNotBlank() && !diagnostic.contains("reçues par Wi-Fi")) {
-                lignes += diagnostic
+        // A cumulative, readable total is preferred, and the raw message from
+        // the service is only shown when it carries useful information.
+        val lines = mutableListOf<String>()
+        if (running) {
+            lines += getString(R.string.sent_and_received, sent, received)
+            if (WatchState.montreNonPortee) {
+                lines += getString(R.string.watch_not_worn)
+            } else if (diagnostic.isNotBlank() && !diagnostic.contains("received over Wi-Fi")) {
+                lines += diagnostic
             }
         }
-        tvDetail.text = if (lignes.isEmpty()) getString(R.string.aide_montre)
-        else lignes.joinToString("\n")
+        tvDetail.text = if (lines.isEmpty()) getString(R.string.hint_watch)
+        else lines.joinToString("\n")
     }
 
     override fun onRequestPermissionsResult(
@@ -174,19 +174,19 @@ class WatchActivity : AppCompatActivity() {
             grantResults.getOrNull(i) != PackageManager.PERMISSION_GRANTED
         }
         if (refus.isNotEmpty()) {
-            tvDetail.text = getString(R.string.permissions_refusees, refus.joinToString(", "))
+            tvDetail.text = getString(R.string.permissions_denied, refus.joinToString(", "))
         } else {
-            // Permissions obtenues : on peut démarrer sans attendre un appui.
+            // Permissions granted: we can start without waiting for a tap.
             demarrerSiNecessaire()
         }
     }
 
     private companion object {
         /**
-         * Permissions sans lesquelles la collecte n'a pas de sens.
+         * Permissions without which collection is meaningless.
          *
-         * Les notifications sont exclues volontairement : leur refus dégrade
-         * l'expérience, il n'empêche pas de mesurer.
+         * Notifications are deliberately excluded: refusing them degrades the
+         * experience but does not prevent measuring.
          */
         val PERMISSIONS_ESSENTIELLES = listOf(
             Manifest.permission.BODY_SENSORS,

@@ -1,26 +1,30 @@
 #!/usr/bin/env bash
-# Diagnostic de la liaison montre -> téléphone, version Git Bash / MSYS2.
+# Watch -> phone link diagnostics, for Git Bash / MSYS2.
 #
-#   ./diagnostic.sh            état des appareils + dernières traces
-#   ./diagnostic.sh -f         suit les traces en direct (Ctrl+C pour arrêter)
-#   ./diagnostic.sh -i         installe l'APK sur les appareils connectés
+#   ./diagnostic.sh            device state + recent logs
+#   ./diagnostic.sh -f         follow logs live (Ctrl+C to stop)
+#   ./diagnostic.sh -i         install the APK on the connected devices
 #
-# Sous Windows, préfère ./diagnostic.ps1 dans PowerShell : ce script existe pour
-# ceux qui travaillent en Git Bash.
+# On Windows, prefer ./diagnostic.ps1 in PowerShell: this script exists for
+# people working in Git Bash.
 
 set -u
 
-RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SUIVRE=0
-INSTALLER=0
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+FOLLOW=0
+INSTALL=0
 for arg in "$@"; do
   case "$arg" in
-    -f|--suivre) SUIVRE=1 ;;
-    -i|--installer) INSTALLER=1 ;;
+    -f|--follow) FOLLOW=1 ;;
+    -i|--install) INSTALL=1 ;;
   esac
 done
 
-trouver_adb() {
+# Tags emitted by the app, used to filter logcat.
+TAGS="BatteryService MeasurementServer NsdAdvertiser SharedState CollectionService Sensors PhoneDiscovery WatchState"
+PATTERN="BatteryService|MeasurementServer|NsdAdvertiser|SharedState|CollectionService|Sensors|PhoneDiscovery|WatchState|health|Health"
+
+find_adb() {
   if command -v adb >/dev/null 2>&1; then command -v adb; return; fi
   for c in "/c/platform-tools/adb.exe" "/c/Android/Sdk/platform-tools/adb.exe" \
            "$LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe"; do
@@ -28,80 +32,82 @@ trouver_adb() {
   done
   echo ""
 }
-ADB="$(trouver_adb)"
+ADB="$(find_adb)"
 if [ -z "$ADB" ]; then
-  echo "adb introuvable. Installe les platform-tools ou ajoute-les au PATH." >&2
+  echo "adb not found. Install platform-tools or add them to PATH." >&2
   exit 1
 fi
 
-echo "=== Appareils ==="
-# La montre peut apparaître deux fois (USB/Wi-Fi direct et transport TLS) :
-# on déduplique par modèle en gardant l'adresse IP, plus stable.
-LISTE_BRUTE="$("$ADB" devices -l | tail -n +2 | grep -E '[^[:space:]]' || true)"
-LISTE=""
-declare -A VUS
-while read -r ligne; do
-  [ -z "$ligne" ] && continue
-  id="$(echo "$ligne" | awk '{print $1}')"
-  modele="$(echo "$ligne" | sed -n 's/.*model:\([^ ]*\).*/\1/p')"
-  modele="${modele:-inconnu}"
-  type="téléphone"
-  case "$ligne" in *watch*|*WATCH*|*SM_L*) type="montre" ;; esac
-  cle="$type|$modele"
-  if [ -n "${VUS[$cle]:-}" ]; then
-    # on garde l'adresse IP si elle arrive après le transport TLS
+echo "=== Devices ==="
+# The watch may appear twice (direct USB/Wi-Fi and TLS transport): we deduplicate
+# by model, keeping the IP address, which is more stable.
+RAW_LIST="$("$ADB" devices -l | tail -n +2 | grep -E '[^[:space:]]' || true)"
+LIST=""
+declare -A SEEN
+while read -r line; do
+  [ -z "$line" ] && continue
+  id="$(echo "$line" | awk '{print $1}')"
+  model="$(echo "$line" | sed -n 's/.*model:\([^ ]*\).*/\1/p')"
+  model="${model:-unknown}"
+  kind="phone"
+  case "$line" in *watch*|*WATCH*|*SM_L*) kind="watch" ;; esac
+  key="$kind|$model"
+  if [ -n "${SEEN[$key]:-}" ]; then
+    # keep the IP address if it shows up after the TLS transport
     case "$id" in
-      [0-9]*.[0-9]*.[0-9]*.[0-9]*) LISTE="$(echo "$LISTE" | grep -v "^${VUS[$cle]} " || true)" ;;
+      [0-9]*.[0-9]*.[0-9]*.[0-9]*) LIST="$(echo "$LIST" | grep -v "^${SEEN[$key]} " || true)" ;;
       *) continue ;;
     esac
   fi
-  VUS[$cle]="$id"
-  LISTE="$LISTE$id $modele $type"$'\n'
-  echo "  $id  $modele  $type"
-done <<< "$LISTE_BRUTE"
+  SEEN[$key]="$id"
+  LIST="$LIST$id $model $kind"$'\n'
+  echo "  $id  $model  $kind"
+done <<< "$RAW_LIST"
 
-if [ -z "$LISTE" ]; then
-  echo "Aucun appareil exploitable."
+if [ -z "$LIST" ]; then
+  echo "No usable device."
   exit 0
 fi
 
-if [ "$INSTALLER" = "1" ]; then
+if [ "$INSTALL" = "1" ]; then
   echo
   echo "=== Installation ==="
-  while read -r id modele type; do
+  while read -r id model kind; do
     [ -z "${id:-}" ] && continue
-    case "$type" in
-      montre) apk="$RACINE/wear/build/outputs/apk/debug/wear-debug.apk" ;;
-      *)      apk="$RACINE/mobile/build/outputs/apk/debug/mobile-debug.apk" ;;
+    case "$kind" in
+      watch) apk="$ROOT/wear/build/outputs/apk/debug/wear-debug.apk" ;;
+      *)     apk="$ROOT/mobile/build/outputs/apk/debug/mobile-debug.apk" ;;
     esac
-    echo "  $id [$type]  <-  $(basename "$apk")"
+    echo "  $id [$kind]  <-  $(basename "$apk")"
     "$ADB" -s "$id" install -r "$apk" | tail -2
-  done <<< "$LISTE"
+  done <<< "$LIST"
 fi
 
-if [ "$SUIVRE" = "1" ]; then
+if [ "$FOLLOW" = "1" ]; then
   echo
-  echo "=== Traces en direct (Ctrl+C pour arrêter) ==="
-  echo "Démarre la mesure sur la montre, garde l'app ouverte sur le téléphone."
+  echo "=== Live logs (Ctrl+C to stop) ==="
+  echo "Start measuring on the watch, keep the app open on the phone."
   echo
-  # Un adb par appareil : c'est ce qui évite « more than one device/emulator ».
+  # One adb per device: this avoids "more than one device/emulator".
   pids=""
-  while read -r id modele type; do
+  tag_args=""
+  for tag in $TAGS; do tag_args="$tag_args $tag:V"; done
+  while read -r id model kind; do
     [ -z "${id:-}" ] && continue
-    echo "--- $id [$type] ---"
-    "$ADB" -s "$id" logcat -v time -s BatteryService:V CollecteService:V Capteurs:V EtatPartage:V &
+    echo "--- $id [$kind] ---"
+    "$ADB" -s "$id" logcat -v time -s $tag_args &
     pids="$pids $!"
-  done <<< "$LISTE"
+  done <<< "$LIST"
   trap 'kill $pids 2>/dev/null; exit 0' INT TERM
   wait
 else
   echo
-  echo "=== Dernières traces utiles ==="
-  while read -r id modele type; do
+  echo "=== Recent useful logs ==="
+  while read -r id model kind; do
     [ -z "${id:-}" ] && continue
-    echo "--- $id [$type] ---"
-    "$ADB" -s "$id" logcat -d -v time -t 300 | grep -E "$MOTIF" | tail -20
-  done <<< "$LISTE"
+    echo "--- $id [$kind] ---"
+    "$ADB" -s "$id" logcat -d -v time -t 400 | grep -E "$PATTERN" | tail -20
+  done <<< "$LIST"
   echo
-  echo "Pour suivre en direct : ./diagnostic.sh -f"
+  echo "To follow live: ./diagnostic.sh -f"
 fi

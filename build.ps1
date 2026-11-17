@@ -1,11 +1,11 @@
-# Compile les deux APK (et lance les tests du moteur).
+# Builds both APKs (and runs the engine tests).
 #
-#   .\build.ps1            -> tests + APK debug
-#   .\build.ps1 -Tests     -> tests seulement
-#   .\build.ps1 -Install   -> compile puis installe sur les appareils connectés
+#   .\build.ps1            -> tests + debug APKs
+#   .\build.ps1 -Tests     -> tests only
+#   .\build.ps1 -Install   -> build, then install on the connected devices
 #
-# Le script retrouve seul le JDK d'Android Studio et le Gradle présent sur la
-# machine : pas besoin de wrapper ni de variable d'environnement.
+# The script locates the Android Studio JDK and the machine's Gradle by itself:
+# no wrapper and no environment variable needed.
 
 param(
     [switch]$Tests,
@@ -14,22 +14,22 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$racine = $PSScriptRoot
+$root = $PSScriptRoot
 
-function Trouver-Java {
-    $candidats = @(
+function Find-Java {
+    $candidates = @(
         (Join-Path $env:ProgramFiles 'Android\Android Studio\jbr'),
         (Join-Path $env:LOCALAPPDATA 'Programs\Android Studio\jbr'),
         $env:JAVA_HOME
     ) | Where-Object { $_ -and (Test-Path (Join-Path $_ 'bin\java.exe')) }
-    if (-not $candidats) {
-        throw "Aucun JDK trouvé. Installe Android Studio (il fournit le JDK)."
+    if (-not $candidates) {
+        throw "No JDK found. Install Android Studio (it ships the JDK)."
     }
-    return @($candidats)[0]
+    return @($candidates)[0]
 }
 
-function Trouver-Gradle {
-    # 1) un Gradle du cache de wrapper, 2) un Gradle dans le PATH
+function Find-Gradle {
+    # 1) a Gradle from the wrapper cache, 2) a Gradle on the PATH
     $cache = Join-Path $env:USERPROFILE '.gradle\wrapper\dists'
     if (Test-Path $cache) {
         $g = Get-ChildItem $cache -Recurse -Filter 'gradle.bat' -ErrorAction SilentlyContinue |
@@ -38,37 +38,37 @@ function Trouver-Gradle {
     }
     $cmd = Get-Command gradle -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
-    throw "Gradle introuvable. Ouvre le projet dans Android Studio une fois, ou installe Gradle."
+    throw "Gradle not found. Open the project in Android Studio once, or install Gradle."
 }
 
-$java = Trouver-Java
-$gradle = Trouver-Gradle
+$java = Find-Java
+$gradle = Find-Gradle
 $env:JAVA_HOME = $java
 
 Write-Host "JDK    : $java" -ForegroundColor DarkGray
 Write-Host "Gradle : $gradle" -ForegroundColor DarkGray
 
-$taches = @()
-if ($Clean) { $taches += 'clean' }
-$taches += ':core:test'
+$tasks = @()
+if ($Clean) { $tasks += 'clean' }
+$tasks += ':core:test'
 if (-not $Tests) {
-    $taches += ':mobile:assembleDebug'
-    $taches += ':wear:assembleDebug'
+    $tasks += ':mobile:assembleDebug'
+    $tasks += ':wear:assembleDebug'
 }
 
-& $gradle @taches --console=plain 2>&1 | ForEach-Object { "$_" }
-if ($LASTEXITCODE -ne 0) { throw "La compilation a échoué (code $LASTEXITCODE)." }
+& $gradle @tasks --console=plain 2>&1 | ForEach-Object { "$_" }
+if ($LASTEXITCODE -ne 0) { throw "Build failed (exit code $LASTEXITCODE)." }
 
-$apkMobile = Join-Path $racine 'mobile\build\outputs\apk\debug\mobile-debug.apk'
-$apkWear = Join-Path $racine 'wear\build\outputs\apk\debug\wear-debug.apk'
+$apkMobile = Join-Path $root 'mobile\build\outputs\apk\debug\mobile-debug.apk'
+$apkWear = Join-Path $root 'wear\build\outputs\apk\debug\wear-debug.apk'
 
 if (-not $Tests) {
     Write-Host ""
-    Write-Host "APK produits :" -ForegroundColor Green
+    Write-Host "APKs produced:" -ForegroundColor Green
     foreach ($a in @($apkMobile, $apkWear)) {
         if (Test-Path $a) {
-            $taille = [math]::Round((Get-Item $a).Length / 1MB, 2)
-            Write-Host ("  {0}  ({1} Mo)" -f $a, $taille)
+            $size = [math]::Round((Get-Item $a).Length / 1MB, 2)
+            Write-Host ("  {0}  ({1} MB)" -f $a, $size)
         }
     }
 }
@@ -76,23 +76,23 @@ if (-not $Tests) {
 if ($Install) {
     $adb = (Get-Command adb -ErrorAction SilentlyContinue).Source
     if (-not $adb) { $adb = 'C:\platform-tools\adb.exe' }
-    if (-not (Test-Path $adb)) { throw "adb introuvable." }
+    if (-not (Test-Path $adb)) { throw "adb not found." }
 
-    $appareils = & $adb devices | Select-String 'device$' | ForEach-Object { ($_ -split '\s+')[0] }
-    if (-not $appareils) { throw "Aucun appareil connecté (adb devices est vide)." }
+    $devices = & $adb devices | Select-String 'device$' | ForEach-Object { ($_ -split '\s+')[0] }
+    if (-not $devices) { throw "No device connected (adb devices is empty)." }
 
     Write-Host ""
-    Write-Host "Appareils détectés : $($appareils -join ', ')" -ForegroundColor Cyan
-    foreach ($d in $appareils) {
-        # la montre a besoin de l'APK wear, le téléphone de l'APK mobile
-        $infos = & $adb -s $d shell getprop ro.build.characteristics 2>$null
-        if ($infos -match 'watch') {
-            Write-Host "  $d -> montre : installation de wear-debug.apk"
+    Write-Host "Devices detected: $($devices -join ', ')" -ForegroundColor Cyan
+    foreach ($d in $devices) {
+        # the watch needs the wear APK, the phone needs the mobile APK
+        $info = & $adb -s $d shell getprop ro.build.characteristics 2>$null
+        if ($info -match 'watch') {
+            Write-Host "  $d -> watch: installing wear-debug.apk"
             & $adb -s $d install -r $apkWear | Select-Object -Last 1
 
-            # Sur la montre, les permissions Health Services doivent être
-            # accordées explicitement : sans elles la fréquence cardiaque est
-            # refusée avec « Missing permissions: READ_HEART_RATE ».
+            # On the watch, Health Services permissions must be granted
+            # explicitly: without them heart rate is refused with
+            # "Missing permissions: READ_HEART_RATE".
             foreach ($perm in @(
                 'android.permission.health.READ_HEART_RATE',
                 'android.permission.BODY_SENSORS',
@@ -101,16 +101,16 @@ if ($Install) {
             )) {
                 & $adb -s $d shell pm grant com.bodybattery.wear $perm 2>&1 | Out-Null
             }
-            Write-Host "      permissions Health Services accordées" -ForegroundColor DarkGray
+            Write-Host "      Health Services permissions granted" -ForegroundColor DarkGray
         } else {
-            Write-Host "  $d -> téléphone : installation de mobile-debug.apk"
+            Write-Host "  $d -> phone: installing mobile-debug.apk"
             & $adb -s $d install -r $apkMobile | Select-Object -Last 1
         }
     }
     Write-Host ""
-    Write-Host "Ouvre « Body Battery » sur le téléphone, puis sur la montre." -ForegroundColor Green
-    Write-Host "Sur la montre, appuie sur « Démarrer la mesure »." -ForegroundColor Green
+    Write-Host "Open Body Battery on the phone, then on the watch." -ForegroundColor Green
+    Write-Host "On the watch, tap Start measuring." -ForegroundColor Green
     Write-Host ""
-    Write-Host "L'app téléphone affiche l'adresse de son serveur local : c'est celle" -ForegroundColor Gray
-    Write-Host "que la montre doit viser (voir ADRESSE_PAR_DEFAUT dans CollecteService)." -ForegroundColor Gray
+    Write-Host "The phone app shows the address of its local server: that is the" -ForegroundColor Gray
+    Write-Host "address the watch targets, discovered automatically over DNS-SD." -ForegroundColor Gray
 }

@@ -14,10 +14,10 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.Toolbar
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import com.bodybattery.core.EtatBatterie
+import com.bodybattery.core.BatteryState
 import com.bodybattery.core.Phase
-import com.bodybattery.ui.BatterieView
-import com.bodybattery.ui.ParametresActivity
+import com.bodybattery.ui.BatteryView
+import com.bodybattery.ui.SettingsActivity
 import com.bodybattery.Preferences
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import java.text.SimpleDateFormat
@@ -25,14 +25,15 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Écran principal : la batterie, son état, la nuit écoulée et le bilan du jour.
+ * Main screen: the battery, its state, the night that just ended and the day's
+ * summary.
  *
- * L'écran se rafraîchit à chaque mesure reçue et, en complément, toutes les 10 s
- * pour que l'âge de la donnée reste juste même si la montre s'est tue.
+ * The screen refreshes on every reading received and, in addition, every 10 s
+ * so the data age stays accurate even if the watch has gone quiet.
  */
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var batterie: BatterieView
+    private lateinit var battery: BatteryView
     private lateinit var tvEtat: TextView
     private lateinit var tvSousEtat: TextView
     private lateinit var tvNuit: TextView
@@ -41,18 +42,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvDetail: TextView
     private lateinit var tvDiag: TextView
     private lateinit var tvLiaison: TextView
-    private lateinit var pastille: View
+    private lateinit var status_dot: View
 
     private lateinit var prefs: Preferences
     private val formatHeure = SimpleDateFormat("HH:mm", Locale.FRANCE)
     private val handler = Handler(Looper.getMainLooper())
 
-    private val auditeur: (EtatBatterie?) -> Unit = { etat -> runOnUiThread { afficher(etat) } }
+    private val auditeur: (BatteryState?) -> Unit = { state -> runOnUiThread { afficher(state) } }
 
     private val rafraichisseur = object : Runnable {
         override fun run() {
-            EtatPartage.rafraichir()
-            afficher(EtatPartage.etat)
+            SharedState.refresh()
+            afficher(SharedState.state)
             handler.postDelayed(this, 10_000)
         }
     }
@@ -64,65 +65,65 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        batterie = findViewById(R.id.batterie)
-        tvEtat = findViewById(R.id.tv_etat)
-        tvSousEtat = findViewById(R.id.tv_sous_etat)
-        tvNuit = findViewById(R.id.tv_nuit)
-        jaugeNuit = findViewById(R.id.jauge_nuit)
-        tvBilan = findViewById(R.id.tv_bilan)
+        battery = findViewById(R.id.battery)
+        tvEtat = findViewById(R.id.tv_state)
+        tvSousEtat = findViewById(R.id.tv_sub_state)
+        tvNuit = findViewById(R.id.tv_night)
+        jaugeNuit = findViewById(R.id.night_progress)
+        tvBilan = findViewById(R.id.tv_balance)
         tvDetail = findViewById(R.id.tv_detail)
-        tvDiag = findViewById(R.id.tv_diag)
-        tvLiaison = findViewById(R.id.tv_liaison)
-        pastille = findViewById(R.id.pastille)
+        tvDiag = findViewById(R.id.tv_diagnostic)
+        tvLiaison = findViewById(R.id.tv_connection)
+        status_dot = findViewById(R.id.status_dot)
 
-        val barre = findViewById<Toolbar>(R.id.barre)
-        barre.inflateMenu(R.menu.menu_principal)
-        barre.setOnMenuItemClickListener { item ->
+        val toolbar = findViewById<Toolbar>(R.id.toolbar)
+        toolbar.inflateMenu(R.menu.menu_principal)
+        toolbar.setOnMenuItemClickListener { item ->
             if (item.itemId == R.id.action_parametres) {
-                startActivity(Intent(this, ParametresActivity::class.java))
+                startActivity(Intent(this, SettingsActivity::class.java))
                 true
             } else {
                 false
             }
         }
 
-        EtatPartage.initialiser(this)
+        SharedState.initialise(this)
         demanderPermissions()
-        demarrerService()
-        afficher(EtatPartage.etat)
+        startService()
+        afficher(SharedState.state)
     }
 
     override fun onResume() {
         super.onResume()
-        // Le thème a pu changer dans les paramètres : on réapplique les couleurs
-        // de la batterie, qui sont lues au dessin.
-        if (::batterie.isInitialized) batterie.invalidate()
+        // The theme may have changed in settings: re-apply the battery colours,
+        // which are read at draw time.
+        if (::battery.isInitialized) battery.invalidate()
         appliquerTheme()
-        EtatPartage.ajouterAuditeur(auditeur)
-        EtatPartage.rafraichir()
-        afficher(EtatPartage.etat)
+        SharedState.addListener(auditeur)
+        SharedState.refresh()
+        afficher(SharedState.state)
         handler.removeCallbacks(rafraichisseur)
         handler.postDelayed(rafraichisseur, 10_000)
     }
 
     override fun onPause() {
         super.onPause()
-        EtatPartage.retirerAuditeur(auditeur)
+        SharedState.removeListener(auditeur)
         handler.removeCallbacks(rafraichisseur)
     }
 
     private fun appliquerTheme() {
         val mode = when (prefs.theme) {
-            Preferences.Theme.SYSTEME -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-            Preferences.Theme.SOMBRE -> AppCompatDelegate.MODE_NIGHT_YES
-            Preferences.Theme.CLAIR -> AppCompatDelegate.MODE_NIGHT_NO
+            Preferences.Theme.SYSTEM -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+            Preferences.Theme.DARK -> AppCompatDelegate.MODE_NIGHT_YES
+            Preferences.Theme.LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
         }
         if (AppCompatDelegate.getDefaultNightMode() != mode) {
             AppCompatDelegate.setDefaultNightMode(mode)
         }
     }
 
-    private fun demarrerService() {
+    private fun startService() {
         val i = Intent(this, BatteryService::class.java)
         ContextCompat.startForegroundService(this, i)
     }
@@ -143,111 +144,111 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun afficher(etat: EtatBatterie?) {
-        tvDetail.visibility = if (prefs.detailsTechniques) View.VISIBLE else View.GONE
+    private fun afficher(state: BatteryState?) {
+        tvDetail.visibility = if (prefs.showTechnicalDetails) View.VISIBLE else View.GONE
 
-        if (etat == null || etat.tMajMs == 0L) {
-            batterie.maj(0.0, false)
-            tvEtat.text = getString(R.string.en_attente_montre)
-            tvSousEtat.text = getString(R.string.aide)
-            tvNuit.text = getString(R.string.nuit_inconnue)
+        if (state == null || state.updatedAtMs == 0L) {
+            battery.maj(0.0, false)
+            tvEtat.text = getString(R.string.waiting_for_watch)
+            tvSousEtat.text = getString(R.string.hint_phone)
+            tvNuit.text = getString(R.string.night_unknown)
             jaugeNuit.visibility = View.GONE
-            tvBilan.text = getString(R.string.bilan_vide)
+            tvBilan.text = getString(R.string.balance_empty)
             tvDetail.text = ""
             tvDiag.text = ""
-            tvLiaison.text = getString(R.string.liaison_inconnue)
-            pastille.setBackgroundResource(R.drawable.pastille)
-            pastille.backgroundTintList = ContextCompat.getColorStateList(
-                this, R.color.texte_secondaire_clair,
+            tvLiaison.text = getString(R.string.connection_unknown)
+            status_dot.setBackgroundResource(R.drawable.status_dot)
+            status_dot.backgroundTintList = ContextCompat.getColorStateList(
+                this, R.color.text_secondary_light,
             )
             return
         }
 
-        val sommeil = etat.phase == Phase.SOMMEIL
-        batterie.maj(etat.niveau, sommeil)
+        val sommeil = state.phase == Phase.ASLEEP
+        battery.maj(state.level, sommeil)
 
-        // --- état principal ---
+        // --- main state ---
         tvEtat.text = when {
-            !etat.donneesRecues -> getString(R.string.mode_perime)
-            sommeil -> getString(R.string.mode_sommeil)
-            etat.tendanceParMin >= 0.001 -> getString(R.string.mode_recharge)
-            else -> getString(R.string.mode_decharge)
+            !state.dataReceived -> getString(R.string.mode_stale)
+            sommeil -> getString(R.string.mode_sleeping)
+            state.trendPerMin >= 0.001 -> getString(R.string.mode_charging)
+            else -> getString(R.string.mode_draining)
         }
-        tvSousEtat.text = if (!etat.montrePortee) {
-            // Sans contact avec la peau, il n'y a pas de fréquence cardiaque :
-            // le dire évite de croire à une panne.
-            getString(R.string.montre_non_portee)
+        tvSousEtat.text = if (!state.watchWorn) {
+            // Without skin contact there is no heart rate: saying so avoids
+            // making it look like a failure.
+            getString(R.string.watch_not_worn)
         } else {
-            getString(R.string.derniere_mesure, formatHeure.format(Date(etat.tMajMs)))
+            getString(R.string.last_reading, formatHeure.format(Date(state.updatedAtMs)))
         }
 
-        // --- nuit ---
-        val dureeH = etat.dureeNuitHeures
-        val qualitePct = (etat.qualiteNuit * 100).toInt()
+        // --- night ---
+        val dureeH = state.sleepHours
+        val qualitePct = (state.sleepQuality * 100).toInt()
         if (sommeil && dureeH > 0.0) {
-            tvNuit.text = getString(R.string.nuit_resume_courte, formaterDuree(dureeH), qualitePct)
+            tvNuit.text = getString(R.string.night_summary_current, formaterDuree(dureeH), qualitePct)
             jaugeNuit.visibility = View.VISIBLE
             jaugeNuit.progress = qualitePct
-        } else if (etat.qualiteNuit < 0.999) {
-            tvNuit.text = getString(R.string.nuit_resume, formaterDuree(dureeH), qualitePct)
+        } else if (state.sleepQuality < 0.999) {
+            tvNuit.text = getString(R.string.night_summary, formaterDuree(dureeH), qualitePct)
             jaugeNuit.visibility = View.VISIBLE
             jaugeNuit.progress = qualitePct
         } else {
-            tvNuit.text = getString(R.string.nuit_inconnue)
+            tvNuit.text = getString(R.string.night_unknown)
             jaugeNuit.visibility = View.GONE
         }
 
-        // --- bilan du jour ---
-        tvBilan.text = if (etat.pointsChargesAujourdhui > 0.5 || etat.pointsDechargesAujourdhui > 0.5) {
+        // --- day summary ---
+        tvBilan.text = if (state.pointsGainedToday > 0.5 || state.pointsSpentToday > 0.5) {
             getString(
-                R.string.bilan_jour,
-                etat.pointsChargesAujourdhui,
-                etat.pointsDechargesAujourdhui,
-                etat.bilanJour,
+                R.string.balance_today,
+                state.pointsGainedToday,
+                state.pointsSpentToday,
+                state.netToday,
             )
         } else {
-            getString(R.string.bilan_vide)
+            getString(R.string.balance_empty)
         }
 
-        // --- détails ---
-        if (prefs.detailsTechniques) {
-            val signe = if (etat.tendanceParMin >= 0) "+" else ""
+        // --- details ---
+        if (prefs.showTechnicalDetails) {
+            val signe = if (state.trendPerMin >= 0) "+" else ""
             tvDetail.text = getString(
                 R.string.detail,
-                etat.fc.takeIf { it > 0 }?.let { "%.0f".format(it) } ?: "--",
-                etat.rmssd.takeIf { it > 0 }?.let { "%.0f".format(it) } ?: "--",
-                "%.0f".format(etat.contrainte),
-                "$signe%.2f".format(etat.tendanceParMin),
+                state.heartRate.takeIf { it > 0 }?.let { "%.0f".format(it) } ?: "--",
+                state.rmssd.takeIf { it > 0 }?.let { "%.0f".format(it) } ?: "--",
+                "%.0f".format(state.strain),
+                "$signe%.2f".format(state.trendPerMin),
             )
         }
 
-        // --- diagnostic ---
-        val recues = EtatPartage.nbMesuresRecues
-        val message = EtatPartage.dernierMessage.ifBlank {
-            if (recues == 0L) getString(R.string.aucun_paquet) else ""
+        // --- diagnostics ---
+        val recues = SharedState.readingsReceived
+        val message = SharedState.lastMessage.ifBlank {
+            if (recues == 0L) getString(R.string.no_packet_yet) else ""
         }
-        val adresse = EtatPartage.adresseServeur
+        val address = SharedState.serverAddress
         tvDiag.text = buildString {
             append(getString(R.string.diagnostic_reception, recues, message))
-            if (adresse.isNotBlank()) {
+            if (address.isNotBlank()) {
                 append("\n")
-                append(getString(R.string.adresse_serveur, adresse))
+                append(getString(R.string.server_address, address))
             }
         }
 
-        // --- liaison ---
-        val recent = etat.ageDonneeS in 0.0..120.0
-        tvLiaison.text = if (recent) getString(R.string.liaison_wifi)
-        else getString(R.string.liaison_aucune)
-        pastille.backgroundTintList = ContextCompat.getColorStateList(
+        // --- link ---
+        val recent = state.dataAgeS in 0.0..120.0
+        tvLiaison.text = if (recent) getString(R.string.connection_wifi)
+        else getString(R.string.connection_none)
+        status_dot.backgroundTintList = ContextCompat.getColorStateList(
             this,
-            if (recent) R.color.jauge_haute else R.color.jauge_critique,
+            if (recent) R.color.level_high else R.color.level_critical,
         )
     }
 
     private fun formaterDuree(heures: Double): String {
         val h = heures.toInt()
         val m = ((heures - h) * 60).toInt().coerceIn(0, 59)
-        return getString(R.string.heures_minutes, h, m)
+        return getString(R.string.hours_minutes, h, m)
     }
 }

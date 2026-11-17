@@ -13,12 +13,12 @@ java {
 }
 
 dependencies {
-    // Sur Android, org.json est fourni par le système ; cette dépendance sert
-    // à compiler et tester le module seul, sans rien embarquer de lourd.
+    // On Android, org.json is provided by the platform; this dependency only
+    // lets the module compile and be tested on its own, with no heavy payload.
     implementation("org.json:json:20240303")
 
-    // Algorithme et protocole n'en ont pas besoin, mais les apps qui consomment
-    // ce module utilisent des coroutines : la déclarer ici évite un oubli.
+    // The algorithm and protocol do not need it, but the apps consuming this
+    // module use coroutines: declaring it here prevents a missing dependency.
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
 
     testImplementation(kotlin("test"))

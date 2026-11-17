@@ -1,33 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-      Palette brute. Les écrans consomment les couleurs Material 3 dérivées de
-      ces teintes (voir themes.xml) : changer la charte tient donc en un endroit.
+      Raw palette. The screens use the Material 3 colours derived from these
+      shades (see themes.xml): changing the colour scheme stays in one place.
     -->
-    <!-- Niveaux de la jauge -->
-    <color name="jauge_haute">#43A047</color>
-    <color name="jauge_bonne">#7CB342</color>
-    <color name="jauge_moyenne">#FDD835</color>
-    <color name="jauge_basse">#FB8C00</color>
-    <color name="jauge_critique">#E53935</color>
-    <color name="jauge_sommeil">#7E57C2</color>
+    <!-- Gauge levels -->
+    <color name="level_high">#43A047</color>
+    <color name="level_good">#7CB342</color>
+    <color name="level_medium">#FDD835</color>
+    <color name="level_low">#FB8C00</color>
+    <color name="level_critical">#E53935</color>
+    <color name="level_sleep">#7E57C2</color>
 
     <!-- Surfaces -->
-    <color name="fond_sombre">#0B1219</color>
-    <color name="surface_sombre">#131C24</color>
-    <color name="surface_haute_sombre">#1B2630</color>
-    <color name="fond_clair">#F6F8FA</color>
-    <color name="surface_claire">#FFFFFF</color>
+    <color name="background_dark">#0B1219</color>
+    <color name="surface_dark">#131C24</color>
+    <color name="surface_elevated_dark">#1B2630</color>
+    <color name="background_light">#F6F8FA</color>
+    <color name="surface_light">#FFFFFF</color>
 
-    <!-- Textes -->
-    <color name="texte_sombre">#E8EEF2</color>
-    <color name="texte_secondaire_sombre">#9FB0BC</color>
-    <color name="texte_clair">#16212B</color>
-    <color name="texte_secondaire_clair">#5A6B78</color>
+    <!-- Text -->
+    <color name="text_dark">#E8EEF2</color>
+    <color name="text_secondary_dark">#9FB0BC</color>
+    <color name="text_light">#16212B</color>
+    <color name="text_secondary_light">#5A6B78</color>
 
-    <!-- Anciennes clés conservées pour les vues qui les référencent encore -->
-    <color name="fond">@color/fond_sombre</color>
-    <color name="texte">@color/texte_sombre</color>
-    <color name="texte_secondaire">@color/texte_secondaire_sombre</color>
-    <color name="accent">@color/jauge_haute</color>
+    <!-- Legacy keys kept for views that still reference them -->
+    <color name="background">@color/background_dark</color>
+    <color name="text">@color/text_dark</color>
+    <color name="text_secondary">@color/text_secondary_dark</color>
+    <color name="accent">@color/level_high</color>
 </resources>

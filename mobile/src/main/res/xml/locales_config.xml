@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Languages the app ships with. Android 13+ shows this list in the system
+  settings (Settings > Apps > Body Battery > Language), and the in-app picker
+  offers the same choices.
+-->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+    <locale android:name="fr" />
+</locale-config>

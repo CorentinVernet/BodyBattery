@@ -1,0 +1,206 @@
+package com.bodybattery.ui
+
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.widget.RadioGroup
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.appcompat.widget.Toolbar
+import com.bodybattery.Preferences
+import com.bodybattery.R
+import com.bodybattery.SharedState
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.slider.Slider
+import com.google.android.material.textfield.TextInputEditText
+
+/**
+ * Settings screen: heart profile, appearance and language.
+ *
+ * Everything is optional. With nothing entered, maximum heart rate is estimated
+ * from age and resting heart rate is learned from the readings — that is the
+ * normal path for someone installing the app without knowing their numbers.
+ *
+ * Changes apply immediately; there is no “Save” button.
+ */
+class SettingsActivity : AppCompatActivity() {
+
+    private lateinit var prefs: Preferences
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // The theme must be applied before `super.onCreate` to avoid a flash of
+        // the wrong palette during startup.
+        prefs = Preferences(this)
+        applyTheme(prefs.theme)
+
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_parametres)
+
+        SharedState.setPreferences(prefs)
+
+        findViewById<Toolbar>(R.id.toolbar).setNavigationOnClickListener { finish() }
+
+        configureProfile()
+        configureAppearance()
+        configureLanguage()
+    }
+
+    // ----------------------------------------------------------------- profile
+
+    private fun configureProfile() {
+        val ageField = findViewById<TextInputEditText>(R.id.age_field)
+        bindAgeField(ageField, prefs.age)
+
+        val maxHrSlider = findViewById<Slider>(R.id.max_hr_slider)
+        val maxHrValue = findViewById<TextView>(R.id.max_hr_value)
+        val maxHrAuto = findViewById<MaterialSwitch>(R.id.max_hr_auto_switch)
+
+        val restingHrSlider = findViewById<Slider>(R.id.resting_hr_slider)
+        val restingHrValue = findViewById<TextView>(R.id.resting_hr_value)
+        val restingHrAuto = findViewById<MaterialSwitch>(R.id.resting_hr_auto_switch)
+
+        // --- maximum heart rate ---
+        maxHrAuto.isChecked = !prefs.settings().maxHeartRateProvided
+        maxHrSlider.isEnabled = !maxHrAuto.isChecked
+        if (prefs.maxHeartRate > 0) maxHrSlider.value = prefs.maxHeartRate.toFloat()
+        maxHrValue.text = maxHeartRateLabel(maxHrAuto.isChecked)
+
+        maxHrAuto.setOnCheckedChangeListener { _, auto ->
+            maxHrSlider.isEnabled = !auto
+            if (auto) {
+                prefs.maxHeartRate = 0
+                maxHrValue.text = maxHeartRateLabel(true)
+            } else {
+                prefs.maxHeartRate = maxHrSlider.value.toInt()
+                maxHrValue.text = "${prefs.maxHeartRate} bpm"
+            }
+            SharedState.applyProfile()
+        }
+        maxHrSlider.addOnChangeListener { _, value, fromUser ->
+            if (!fromUser) return@addOnChangeListener
+            prefs.maxHeartRate = value.toInt()
+            maxHrValue.text = "${prefs.maxHeartRate} bpm"
+            maxHrAuto.isChecked = false
+            SharedState.applyProfile()
+        }
+
+        // --- resting heart rate ---
+        restingHrAuto.isChecked = !prefs.settings().restingHeartRateProvided
+        restingHrSlider.isEnabled = !restingHrAuto.isChecked
+        if (prefs.restingHeartRate > 0) restingHrSlider.value = prefs.restingHeartRate.toFloat()
+        restingHrValue.text = restingHeartRateLabel(restingHrAuto.isChecked)
+
+        restingHrAuto.setOnCheckedChangeListener { _, auto ->
+            restingHrSlider.isEnabled = !auto
+            if (auto) {
+                prefs.restingHeartRate = 0
+                restingHrValue.text = restingHeartRateLabel(true)
+            } else {
+                prefs.restingHeartRate = restingHrSlider.value.toInt()
+                restingHrValue.text = "${prefs.restingHeartRate} bpm"
+            }
+            SharedState.applyProfile()
+        }
+        restingHrSlider.addOnChangeListener { _, value, fromUser ->
+            if (!fromUser) return@addOnChangeListener
+            prefs.restingHeartRate = value.toInt()
+            restingHrValue.text = "${prefs.restingHeartRate} bpm"
+            restingHrAuto.isChecked = false
+            SharedState.applyProfile()
+        }
+    }
+
+    /** The age field validates on losing focus, not on every keystroke. */
+    private fun bindAgeField(field: TextInputEditText, value: Int) {
+        field.setText(value.toString())
+        field.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) return@setOnFocusChangeListener
+            val entered = field.text?.toString()?.trim()?.toIntOrNull()
+            if (entered != null && entered in 10..100) {
+                prefs.age = entered
+            } else {
+                field.setText(prefs.age.toString())
+            }
+            SharedState.applyProfile()
+        }
+    }
+
+    private fun maxHeartRateLabel(auto: Boolean): String = if (auto) {
+        getString(R.string.max_hr_auto_value, prefs.settings().estimatedMaxHeartRate.toInt())
+    } else {
+        "${prefs.maxHeartRate} bpm"
+    }
+
+    private fun restingHeartRateLabel(auto: Boolean): String =
+        if (auto) getString(R.string.resting_hr_auto_value) else "${prefs.restingHeartRate} bpm"
+
+    // ------------------------------------------------------------- appearance
+
+    private fun configureAppearance() {
+        val group = findViewById<RadioGroup>(R.id.theme_group)
+        when (prefs.theme) {
+            Preferences.Theme.SYSTEM -> group.check(R.id.theme_system)
+            Preferences.Theme.DARK -> group.check(R.id.theme_dark)
+            Preferences.Theme.LIGHT -> group.check(R.id.theme_light)
+        }
+        group.setOnCheckedChangeListener { _, id ->
+            val choice = when (id) {
+                R.id.theme_dark -> Preferences.Theme.DARK
+                R.id.theme_light -> Preferences.Theme.LIGHT
+                else -> Preferences.Theme.SYSTEM
+            }
+            if (choice != prefs.theme) {
+                prefs.theme = choice
+                applyTheme(choice)
+            }
+        }
+
+        val details = findViewById<MaterialSwitch>(R.id.technical_details_switch)
+        details.isChecked = prefs.showTechnicalDetails
+        details.setOnCheckedChangeListener { _, active -> prefs.showTechnicalDetails = active }
+
+        findViewById<TextView>(R.id.tv_version).text =
+            getString(R.string.version, installedVersion())
+    }
+
+    // --------------------------------------------------------------- language
+
+    private fun configureLanguage() {
+        val group = findViewById<RadioGroup>(R.id.language_group)
+        when (prefs.language) {
+            Preferences.Language.SYSTEM -> group.check(R.id.language_system)
+            Preferences.Language.FRENCH -> group.check(R.id.language_french)
+            Preferences.Language.ENGLISH -> group.check(R.id.language_english)
+        }
+        group.setOnCheckedChangeListener { _, id ->
+            val choice = when (id) {
+                R.id.language_french -> Preferences.Language.FRENCH
+                R.id.language_english -> Preferences.Language.ENGLISH
+                else -> Preferences.Language.SYSTEM
+            }
+            if (choice != prefs.language) {
+                prefs.language = choice
+                // Recreates the activities with the new locale.
+                Preferences.applyLanguage(choice)
+            }
+        }
+    }
+
+    private fun applyTheme(theme: Preferences.Theme) {
+        val mode = when (theme) {
+            Preferences.Theme.SYSTEM -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+            Preferences.Theme.DARK -> AppCompatDelegate.MODE_NIGHT_YES
+            Preferences.Theme.LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
+        }
+        if (AppCompatDelegate.getDefaultNightMode() != mode) {
+            AppCompatDelegate.setDefaultNightMode(mode)
+        }
+    }
+
+    /** App version, read from the package (no BuildConfig needed). */
+    private fun installedVersion(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
+    } catch (e: PackageManager.NameNotFoundException) {
+        "?"
+    }
+}

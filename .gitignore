@@ -12,16 +12,19 @@ local.properties
 captures/
 .externalNativeBuild/
 
-# Sorties
+# Build outputs
 *.apk
 *.aab
 *.ap_
 *.dex
 
-# Captures et fichiers temporaires de mise au point
+# Screenshots and scratch files
 ecran_*.png
 *.log
 
-# Système
+# OS files
 .DS_Store
 Thumbs.db
+# Python cache
+__pycache__/
+*.pyc

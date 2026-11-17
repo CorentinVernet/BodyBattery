@@ -4,6 +4,6 @@
     <item
         android:id="@+id/action_parametres"
         android:icon="@drawable/ic_parametres"
-        android:title="@string/parametres"
+        android:title="@string/settings"
         app:showAsAction="always" />
 </menu>

@@ -49,9 +49,9 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
 
-    // Material 3 : thèmes sombre/clair, cartes, boutons et typographie soignés
+    // Material 3: dark/light themes, cards, buttons and refined typography
     implementation("com.google.android.material:material:1.12.0")
 
-    // Data Layer : réception des mesures envoyées par la montre
+    // Data Layer: reception of readings sent by the watch
     implementation("com.google.android.gms:play-services-wearable:20.0.1")
 }

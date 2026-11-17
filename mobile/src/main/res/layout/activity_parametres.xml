@@ -4,7 +4,8 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurface">
+    android:background="?attr/colorSurface"
+    android:fitsSystemWindows="true">
 
     <com.google.android.material.appbar.AppBarLayout
         android:layout_width="match_parent"
@@ -13,11 +14,11 @@
         app:elevation="0dp">
 
         <com.google.android.material.appbar.MaterialToolbar
-            android:id="@+id/barre"
+            android:id="@+id/toolbar"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
             app:navigationIcon="@drawable/ic_retour"
-            app:title="@string/parametres" />
+            app:title="@string/settings" />
     </com.google.android.material.appbar.AppBarLayout>
 
     <androidx.core.widget.NestedScrollView
@@ -36,7 +37,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="@string/profil"
+                android:text="@string/profile"
                 android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
                 android:textColor="?attr/colorPrimary" />
 
@@ -45,7 +46,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:layout_marginBottom="8dp"
-                android:text="@string/profil_explication"
+                android:text="@string/profile_explanation"
                 android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -69,7 +70,7 @@
                         android:hint="@string/age">
 
                         <com.google.android.material.textfield.TextInputEditText
-                            android:id="@+id/champ_age"
+                            android:id="@+id/age_field"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:inputType="number"
@@ -80,7 +81,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:text="@string/age_explication"
+                        android:text="@string/age_explanation"
                         android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
@@ -109,7 +110,7 @@
                         android:textColor="?attr/colorOnSurface" />
 
                     <TextView
-                        android:id="@+id/valeur_fc_max"
+                        android:id="@+id/max_hr_value"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
@@ -117,7 +118,7 @@
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <com.google.android.material.slider.Slider
-                        android:id="@+id/curseur_fc_max"
+                        android:id="@+id/max_hr_slider"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
@@ -126,17 +127,17 @@
                         android:valueTo="220" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switch_fc_max_auto"
+                        android:id="@+id/max_hr_auto_switch"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="@string/auto_estimer" />
+                        android:text="@string/auto_estimate" />
 
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="@string/fc_max_explication"
+                        android:text="@string/max_hr_explanation"
                         android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
@@ -165,7 +166,7 @@
                         android:textColor="?attr/colorOnSurface" />
 
                     <TextView
-                        android:id="@+id/valeur_fc_repos"
+                        android:id="@+id/resting_hr_value"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
@@ -173,7 +174,7 @@
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <com.google.android.material.slider.Slider
-                        android:id="@+id/curseur_fc_repos"
+                        android:id="@+id/resting_hr_slider"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
@@ -182,17 +183,17 @@
                         android:valueTo="100" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switch_fc_repos_auto"
+                        android:id="@+id/resting_hr_auto_switch"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="@string/auto_estimer" />
+                        android:text="@string/auto_estimate" />
 
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="@string/fc_repos_explication"
+                        android:text="@string/resting_hr_explanation"
                         android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
@@ -203,7 +204,57 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
                 android:layout_marginBottom="8dp"
-                android:text="@string/apparence"
+                android:text="@string/language"
+                android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
+                android:textColor="?attr/colorPrimary" />
+
+            <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Material3.CardView.Filled"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:cardCornerRadius="20dp"
+                app:cardElevation="0dp">
+
+                <RadioGroup
+                    android:id="@+id/language_group"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="18dp"
+                    android:paddingVertical="10dp">
+
+                    <RadioButton
+                        android:id="@+id/language_system"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingVertical="8dp"
+                        android:text="@string/language_system"
+                        android:textColor="?attr/colorOnSurface" />
+
+                    <RadioButton
+                        android:id="@+id/language_french"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingVertical="8dp"
+                        android:text="@string/language_french"
+                        android:textColor="?attr/colorOnSurface" />
+
+                    <RadioButton
+                        android:id="@+id/language_english"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingVertical="8dp"
+                        android:text="@string/language_english"
+                        android:textColor="?attr/colorOnSurface" />
+                </RadioGroup>
+            </com.google.android.material.card.MaterialCardView>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:layout_marginBottom="8dp"
+                android:text="@string/appearance"
                 android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
                 android:textColor="?attr/colorPrimary" />
 
@@ -228,44 +279,44 @@
                         android:textColor="?attr/colorOnSurface" />
 
                     <RadioGroup
-                        android:id="@+id/groupe_theme"
+                        android:id="@+id/theme_group"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
                         android:orientation="vertical">
 
                         <RadioButton
-                            android:id="@+id/theme_systeme"
+                            android:id="@+id/theme_system"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:paddingVertical="6dp"
-                            android:text="@string/theme_systeme"
+                            android:text="@string/theme_system"
                             android:textColor="?attr/colorOnSurface" />
 
                         <RadioButton
-                            android:id="@+id/theme_sombre"
+                            android:id="@+id/theme_dark"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:paddingVertical="6dp"
-                            android:text="@string/theme_sombre"
+                            android:text="@string/theme_dark"
                             android:textColor="?attr/colorOnSurface" />
 
                         <RadioButton
-                            android:id="@+id/theme_clair"
+                            android:id="@+id/theme_light"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:paddingVertical="6dp"
-                            android:text="@string/theme_clair"
+                            android:text="@string/theme_light"
                             android:textColor="?attr/colorOnSurface" />
                     </RadioGroup>
 
                     <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switch_details"
+                        android:id="@+id/technical_details_switch"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
                         android:paddingVertical="12dp"
-                        android:text="@string/details_techniques"
+                        android:text="@string/technical_details"
                         android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
                         android:textColor="?attr/colorOnSurface" />
 
@@ -273,7 +324,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="6dp"
-                        android:text="@string/details_techniques_desc"
+                        android:text="@string/technical_details_desc"
                         android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
@@ -284,7 +335,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
                 android:layout_marginBottom="8dp"
-                android:text="@string/a_propos"
+                android:text="@string/about"
                 android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
                 android:textColor="?attr/colorPrimary" />
 
@@ -312,7 +363,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:text="@string/a_propos_texte"
+                        android:text="@string/about_text"
                         android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
                         android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>

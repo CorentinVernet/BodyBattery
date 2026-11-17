@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Variante sombre : mêmes rôles, surfaces inversées. -->
+    <!-- Dark variant: same roles, inverted surfaces. -->
     <style name="Theme.BodyBattery" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:windowBackground">?attr/colorSurface</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="colorPrimary">@color/jauge_haute</item>
+        <item name="colorPrimary">@color/level_high</item>
         <item name="colorOnPrimary">#06210B</item>
         <item name="colorPrimaryContainer">#1B3D22</item>
         <item name="colorOnPrimaryContainer">#B8F0B8</item>
-        <item name="colorSecondary">@color/jauge_sommeil</item>
-        <item name="colorSurface">@color/surface_sombre</item>
-        <item name="colorOnSurface">@color/texte_sombre</item>
-        <item name="colorSurfaceVariant">@color/surface_haute_sombre</item>
-        <item name="colorOnSurfaceVariant">@color/texte_secondaire_sombre</item>
-        <item name="android:colorBackground">@color/fond_sombre</item>
+        <item name="colorSecondary">@color/level_sleep</item>
+        <item name="colorSurface">@color/surface_dark</item>
+        <item name="colorOnSurface">@color/text_dark</item>
+        <item name="colorSurfaceVariant">@color/surface_elevated_dark</item>
+        <item name="colorOnSurfaceVariant">@color/text_secondary_dark</item>
+        <item name="android:colorBackground">@color/background_dark</item>
     </style>
 </resources>

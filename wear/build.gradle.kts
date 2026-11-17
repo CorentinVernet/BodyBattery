@@ -49,12 +49,12 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
 
-    // Capteurs de la Galaxy Watch 7 (FC, pas)
+    // Watch sensors (heart rate, steps)
     implementation("androidx.health:health-services-client:1.1.0")
-    // Health Services renvoie des ListenableFuture (Guava) : sans cette
-    // dépendance, la signature même des méthodes est inaccessible.
+    // Health Services returns ListenableFuture (Guava): without this
+    // dependency even the method signatures are inaccessible.
     implementation("com.google.guava:guava:32.0.1-android")
 
-    // Data Layer : envoi des mesures au téléphone
+    // Data Layer: sending readings to the phone
     implementation("com.google.android.gms:play-services-wearable:20.0.1")
 }

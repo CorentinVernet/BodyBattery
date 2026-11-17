@@ -9,20 +9,20 @@ import android.util.AttributeSet
 import android.view.View
 
 /**
- * Batterie dessinée pour l'écran rond : un boîtier horizontal avec son plot
- * positif et un remplissage proportionnel.
+ * Battery drawn for the round screen: a horizontal shell with its positive
+ * terminal and a proportional fill.
  *
- * Sur une montre ronde, on garde le dessin dans un carré centré pour que rien
- * ne soit coupé par le bord.
+ * On a round watch, the drawing is kept inside a centered square so that
+ * nothing is clipped by the edge.
  */
-class BatterieWearView @JvmOverloads constructor(
+class WearBatteryView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyle: Int = 0,
 ) : View(context, attrs, defStyle) {
 
-    private var niveau = 0f
-    private var enSommeil = false
+    private var level = 0f
+    private var asleep = false
 
     private val bord = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -33,7 +33,7 @@ class BatterieWearView @JvmOverloads constructor(
     private val plot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
-    private val texte = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         color = Color.WHITE
         isFakeBoldText = true
@@ -42,18 +42,18 @@ class BatterieWearView @JvmOverloads constructor(
     private val boitier = RectF()
     private val interieur = RectF()
 
-    fun maj(niveau: Double, enSommeil: Boolean) {
-        val n = niveau.toFloat().coerceIn(0f, 100f)
-        if (n == this.niveau && enSommeil == this.enSommeil) return
-        this.niveau = n
-        this.enSommeil = enSommeil
+    fun maj(level: Double, asleep: Boolean) {
+        val n = level.toFloat().coerceIn(0f, 100f)
+        if (n == this.level && asleep == this.asleep) return
+        this.level = n
+        this.asleep = asleep
         invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
 
-        // Carré centré, pour rester dans le disque de l'écran.
+        // Centered square, to stay inside the screen's disc.
         val cote = minOf(width, height).toFloat() * 0.92f
         val cx = width / 2f
         val cy = height / 2f
@@ -70,7 +70,7 @@ class BatterieWearView @JvmOverloads constructor(
 
         val epaisseur = (bas - haut) * 0.10f
         val rayon = (bas - haut) * 0.20f
-        val couleurBord = if (enSommeil) Color.parseColor("#B39DDB") else Color.parseColor("#CFD8DC")
+        val couleurBord = if (asleep) Color.parseColor("#B39DDB") else Color.parseColor("#CFD8DC")
 
         plot.color = couleurBord
         canvas.drawRoundRect(
@@ -88,22 +88,22 @@ class BatterieWearView @JvmOverloads constructor(
             boitier.right - marge, boitier.bottom - marge,
         )
         val largeurUtile = interieur.width()
-        val remplie = largeurUtile * (niveau / 100f)
+        val remplie = largeurUtile * (level / 100f)
         if (remplie > 0.5f) {
-            remplissage.color = couleurNiveau(niveau)
+            remplissage.color = couleurNiveau(level)
             canvas.drawRoundRect(
                 RectF(interieur.left, interieur.top, interieur.left + remplie, interieur.bottom),
                 rayon * 0.55f, rayon * 0.55f, remplissage,
             )
         }
 
-        texte.textSize = (bas - haut) * 0.66f
-        val baseline = cy + texte.textSize * 0.36f
-        canvas.drawText("${niveau.toInt()}", cx, baseline, texte)
+        text.textSize = (bas - haut) * 0.66f
+        val baseline = cy + text.textSize * 0.36f
+        canvas.drawText("${level.toInt()}", cx, baseline, text)
     }
 
     private fun couleurNiveau(n: Float): Int = when {
-        enSommeil -> Color.parseColor("#7E57C2")
+        asleep -> Color.parseColor("#7E57C2")
         n >= 75f -> Color.parseColor("#43A047")
         n >= 50f -> Color.parseColor("#7CB342")
         n >= 30f -> Color.parseColor("#FDD835")
