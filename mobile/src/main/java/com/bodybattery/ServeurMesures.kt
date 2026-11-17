@@ -26,6 +26,10 @@ import kotlin.concurrent.thread
  * Le serveur écoute sur toutes les interfaces, sur un port fixe. Il n'accepte
  * que des requêtes POST sur `/mesure` et ne renvoie jamais autre chose que
  * l'état de la jauge.
+ *
+ * Le port de départ est une préférence, pas une contrainte : si une autre
+ * application l'occupe, on essaie les suivants. Le port réellement retenu est
+ * annoncé en DNS-SD, donc la montre le découvre sans rien savoir.
  */
 class ServeurMesures(
     private val port: Int = PORT,
@@ -36,6 +40,11 @@ class ServeurMesures(
     private var serveur: ServerSocket? = null
     private val enMarche = AtomicBoolean(false)
     private val executeur = Executors.newFixedThreadPool(2)
+
+    /** Port réellement ouvert. 0 tant que le serveur n'écoute pas. */
+    @Volatile
+    var portEffectif: Int = 0
+        private set
 
     /** Adresse IPv4 locale, celle que la montre doit viser. */
     fun adresseLocale(): String? {
@@ -52,25 +61,34 @@ class ServeurMesures(
         }
     }
 
+    /**
+     * Ouvre le port **puis** démarre la boucle d'acceptation.
+     *
+     * L'ouverture est synchrone : l'appelant connaît [portEffectif] dès le
+     * retour, ce qui permet d'annoncer le bon port en DNS-SD sans attendre.
+     */
     fun demarrer() {
         if (!enMarche.compareAndSet(false, true)) return
+
+        val s = ouvrirPort()
+        if (s == null) {
+            Log.e(TAG, "aucun port disponible entre $port et ${port + ESSAIS_PORTS - 1}")
+            enMarche.set(false)
+            return
+        }
+        serveur = s
+        portEffectif = s.localPort
+        Log.i(TAG, "serveur à l'écoute sur ${adresseLocale()}:${s.localPort}")
+
         thread(name = "serveur-mesures", isDaemon = true) {
-            try {
-                val s = ServerSocket(port)
-                serveur = s
-                Log.i(TAG, "serveur à l'écoute sur ${adresseLocale()}:$port")
-                while (enMarche.get() && !s.isClosed) {
-                    val client = try {
-                        s.accept()
-                    } catch (e: Exception) {
-                        if (enMarche.get()) Log.w(TAG, "accept interrompu : ${e.message}")
-                        break
-                    }
-                    executeur.execute { traiter(client) }
+            while (enMarche.get() && !s.isClosed) {
+                val client = try {
+                    s.accept()
+                } catch (e: Exception) {
+                    if (enMarche.get()) Log.w(TAG, "accept interrompu : ${e.message}")
+                    break
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "serveur impossible à démarrer sur le port $port", e)
-                enMarche.set(false)
+                executeur.execute { traiter(client) }
             }
         }
     }
@@ -81,8 +99,28 @@ class ServeurMesures(
             serveur?.close()
         } catch (_: Exception) {
         }
+        portEffectif = 0
         executeur.shutdownNow()
         Log.i(TAG, "serveur arrêté")
+    }
+
+    /**
+     * Ouvre le premier port libre à partir de [port].
+     *
+     * Le port 8080 est très demandé : un autre logiciel peut l'occuper. On
+     * essaie donc les suivants plutôt que d'échouer, et le port retenu part
+     * dans l'annonce DNS-SD.
+     */
+    private fun ouvrirPort(): ServerSocket? {
+        for (essai in 0 until ESSAIS_PORTS) {
+            val candidat = port + essai
+            try {
+                return ServerSocket(candidat)
+            } catch (e: Exception) {
+                Log.w(TAG, "port $candidat indisponible : ${e.message}")
+            }
+        }
+        return null
     }
 
     /** Traite une requête : ligne de commande, en-têtes, puis corps JSON. */
@@ -160,7 +198,10 @@ class ServeurMesures(
     companion object {
         private const val TAG = "ServeurMesures"
 
-        /** Port fixe : la montre doit pouvoir le viser sans découverte. */
+        /** Port préféré. La montre n'a pas à le connaître : il est annoncé. */
         const val PORT = 8080
+
+        /** Nombre de ports essayés à partir de [PORT] avant d'abandonner. */
+        const val ESSAIS_PORTS = 10
     }
 }

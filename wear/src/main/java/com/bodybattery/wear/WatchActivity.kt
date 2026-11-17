@@ -51,12 +51,35 @@ class WatchActivity : AppCompatActivity() {
         afficherEtat()
     }
 
+    /**
+     * Démarre la collecte sans intervention si elle ne tourne pas déjà.
+     *
+     * Une batterie corporelle n'a de sens que si elle mesure en continu : on ne
+     * peut pas demander à quelqu'un de penser à appuyer sur un bouton chaque
+     * fois. Le bouton reste là pour arrêter ou relancer.
+     *
+     * On attend que les permissions soient accordées : démarrer avant ne
+     * servirait à rien, la fréquence cardiaque serait refusée.
+     */
+    private fun demarrerSiNecessaire() {
+        if (EtatMontre.collecteEnCours) return
+        if (!permissionsAccordees()) return
+        ContextCompat.startForegroundService(this, Intent(this, CollecteService::class.java))
+        enMarche = true
+        afficherEtat()
+    }
+
+    private fun permissionsAccordees(): Boolean = PERMISSIONS_ESSENTIELLES.all {
+        ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+    }
+
     override fun onResume() {
         super.onResume()
         // L'état est déduit du service réel : le drapeau en mémoire serait perdu
         // si l'activité est recréée, et le bouton afficherait « Démarrer » alors
         // que la collecte tourne déjà.
         enMarche = serviceEnCours()
+        demarrerSiNecessaire()
         handler.removeCallbacks(maj)
         handler.post(maj)
     }
@@ -146,6 +169,23 @@ class WatchActivity : AppCompatActivity() {
         }
         if (refus.isNotEmpty()) {
             tvDetail.text = getString(R.string.permissions_refusees, refus.joinToString(", "))
+        } else {
+            // Permissions obtenues : on peut démarrer sans attendre un appui.
+            demarrerSiNecessaire()
         }
+    }
+
+    private companion object {
+        /**
+         * Permissions sans lesquelles la collecte n'a pas de sens.
+         *
+         * Les notifications sont exclues volontairement : leur refus dégrade
+         * l'expérience, il n'empêche pas de mesurer.
+         */
+        val PERMISSIONS_ESSENTIELLES = listOf(
+            Manifest.permission.BODY_SENSORS,
+            "android.permission.health.READ_HEART_RATE",
+            Manifest.permission.ACTIVITY_RECOGNITION,
+        )
     }
 }

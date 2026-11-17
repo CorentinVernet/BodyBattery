@@ -163,13 +163,14 @@ class BatteryService : WearableListenerService() {
         s.demarrer()
 
         // Annonce DNS-SD : c'est ce qui permet à la montre de trouver le
-        // téléphone sans qu'aucune adresse soit configurée nulle part.
+        // téléphone, et sur quel port, sans qu'aucune adresse soit configurée.
         annonce = AnnonceNsd(this)
-        annonce?.demarrer(ServeurMesures.PORT)
+        annonce?.demarrer(s.portEffectif)
 
         // On affiche l'adresse en clair sur l'écran principal : utile pour
         // diagnostiquer, et pour un test HTTP depuis un ordinateur.
-        EtatPartage.adresseServeur = s.adresseLocale()?.let { "$it:${ServeurMesures.PORT}" } ?: ""
+        EtatPartage.adresseServeur =
+            s.adresseLocale()?.let { "$it:${s.portEffectif}" } ?: ""
         EtatPartage.signaler("serveur local sur ${EtatPartage.adresseServeur}")
 
         // Publication répétée de l'adresse dans le Data Layer : canal
@@ -177,22 +178,23 @@ class BatteryService : WearableListenerService() {
         tachePublicationIp = scope.launch {
             while (true) {
                 val ip = s.adresseLocale()
-                if (ip != null) publierAdresse(ip)
+                if (ip != null) publierAdresse(ip, s.portEffectif)
                 delay(30_000)
             }
         }
     }
 
     /** Écrit l'adresse du serveur dans le Data Layer, lu par la montre. */
-    private fun publierAdresse(ip: String) {
+    private fun publierAdresse(ip: String, port: Int) {
+        if (port <= 0) return
         try {
-            val charge = """{"ip":"$ip","port":${ServeurMesures.PORT}}"""
+            val charge = """{"ip":"$ip","port":$port}"""
             val requete = com.google.android.gms.wearable.PutDataRequest
                 .create(Protocole.CHEMIN_ADRESSE)
                 .setData(charge.toByteArray())
             Wearable.getDataClient(this).putDataItem(requete)
                 .addOnSuccessListener {
-                    Log.i(TAG, "adresse publiée : $ip:${ServeurMesures.PORT}")
+                    Log.i(TAG, "adresse publiée : $ip:$port")
                 }
                 .addOnFailureListener {
                     Log.w(TAG, "publication de l'adresse refusée : ${it.message}")
@@ -216,7 +218,7 @@ class BatteryService : WearableListenerService() {
         try {
             // La montre demande où poster : on republie immédiatement.
             if (event.path == Protocole.CHEMIN_DEMANDE_ADRESSE) {
-                serveur?.adresseLocale()?.let { publierAdresse(it) }
+                serveur?.let { s -> s.adresseLocale()?.let { publierAdresse(it, s.portEffectif) } }
                 return
             }
             if (event.path != Protocole.CHEMIN_MESURE) return
