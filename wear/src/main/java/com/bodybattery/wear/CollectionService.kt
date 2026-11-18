@@ -124,6 +124,9 @@ class CollectionService : WearableListenerService() {
     /** DNS-SD discovery of the phone on the local network. */
     private var decouverte: PhoneDiscovery? = null
 
+    /** Bluetooth socket to the phone, independent of Play Services. */
+    private val bluetooth by lazy { BluetoothChannel(this) }
+
     override fun onCreate() {
         super.onCreate()
         sensors = Sensors(this)
@@ -350,9 +353,12 @@ class CollectionService : WearableListenerService() {
             return
         }
 
-        val target = address ?: run {
-            // No known server: we cannot post, so we keep the queue and let
-            // discovery or the next cycle find the phone.
+        val target = address
+        if (target == null) {
+            // No local network address — but Bluetooth does not need one. This
+            // is the "phone on mobile data, watch off Wi-Fi" case, and it was
+            // wrongly giving up here instead of trying the socket.
+            if (sendOverBluetooth(batch)) return
             WatchState.lastMessage = "phone not found yet, ${queueSize()} pending"
             synchronized(queue) { batch.forEach { queue.addLast(it) } }
             enCoursEnvoi.set(false)
@@ -503,14 +509,19 @@ class CollectionService : WearableListenerService() {
                 wifiAvailable = true
                 WatchState.dernierCanal = "Wi-Fi"
                 WatchState.lastMessage = "$succeeded received over Wi-Fi"
+                Log.i(TAG, "sent $succeeded reading(s) over Wi-Fi")
                 enCoursEnvoi.set(false)
             }
             // None went through: we have probably left the local network.
-            // Switch to the Data Layer (Bluetooth), available everywhere.
+            // Bluetooth comes first: it works wherever the phone is, and it does
+            // not depend on the Data Layer, which fails on some device pairs.
             succeeded == 0 -> {
                 wifiAvailable = false
-                Log.i(TAG, "Wi-Fi unavailable, falling back to the Data Layer")
-                sendOverDataLayer(batch)
+                Log.i(TAG, "Wi-Fi unavailable, trying Bluetooth")
+                if (!sendOverBluetooth(batch)) {
+                    Log.i(TAG, "Bluetooth unavailable, falling back to the Data Layer")
+                    sendOverDataLayer(batch)
+                }
             }
             // Mixed case: keep what is left for the next cycle.
             else -> {
@@ -522,6 +533,48 @@ class CollectionService : WearableListenerService() {
     }
 
     private fun queueSize(): Int = synchronized(queue) { queue.size }
+
+    /**
+     * Sends the batch over a plain Bluetooth socket.
+     *
+     * Returns true when everything went out, false when the channel is not
+     * available and the caller should try the Data Layer instead.
+     *
+     * This is the channel that answers the real need: the watch is always within
+     * Bluetooth range of the phone, whatever the network, and unlike the Data
+     * Layer it does not depend on Play Services delivering anything.
+     */
+    private fun sendOverBluetooth(batch: List<Reading>): Boolean {
+        var sent = 0
+        val remaining = ArrayList<Reading>()
+        for (reading in batch) {
+            val answer = bluetooth.send(reading.toJson(++sequence))
+            if (answer == null) {
+                remaining.add(reading)
+                break
+            }
+            sent++
+            com.bodybattery.core.stateFromJson(answer)?.let { WatchState.majEtat(it) }
+            lastSuccessMs = System.currentTimeMillis()
+        }
+        // Everything after the first failure stays queued.
+        if (remaining.isNotEmpty()) {
+            val index = batch.indexOf(remaining.first())
+            if (index > 0) remaining.addAll(batch.subList(index + 1, batch.size))
+            synchronized(queue) { remaining.forEach { queue.addLast(it) } }
+        }
+
+        if (sent > 0) {
+            packetsSent += sent
+            WatchState.majEnvoi(packetsSent)
+            WatchState.dernierCanal = "Bluetooth"
+            WatchState.lastMessage = "$sent received over Bluetooth"
+            Log.i(TAG, "sent $sent reading(s) over Bluetooth")
+            enCoursEnvoi.set(false)
+            return sent == batch.size
+        }
+        return false
+    }
 
     override fun onMessageReceived(event: MessageEvent) {
         if (event.path != Protocol.STATE_PATH) return

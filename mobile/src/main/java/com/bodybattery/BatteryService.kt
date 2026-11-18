@@ -66,6 +66,9 @@ class BatteryService : WearableListenerService() {
     /** DNS-SD advertisement of the server, so the watch finds it on its own. */
     private var advertiser: NsdAdvertiser? = null
 
+    /** Bluetooth channel with the watch, independent of Play Services. */
+    private var bluetooth: BluetoothBridge? = null
+
     private fun registerListeners() {
         try {
             val data = Wearable.getDataClient(this)
@@ -186,6 +189,17 @@ class BatteryService : WearableListenerService() {
                 delay(30_000)
             }
         }
+
+        // Bluetooth channel: the only one that keeps working when the phone is
+        // on mobile data and the watch is not on Wi-Fi, and it does not depend on
+        // the Data Layer, which fails to deliver on some device pairs.
+        bluetooth = BluetoothBridge(
+            context = this,
+            onReading = { reading -> SharedState.onReading(reading, System.currentTimeMillis()) },
+            stateJson = {
+                SharedState.state?.let { etatVersJson(it) } ?: """{"error":"no state yet"}"""
+            },
+        ).also { it.start() }
     }
 
     /** Writes the server address to the Data Layer, where the watch reads it. */
@@ -450,6 +464,7 @@ class BatteryService : WearableListenerService() {
     override fun onDestroy() {
         removeListeners()
         advertiser?.stop()
+        bluetooth?.stop()
         server?.stop()
         addressPublishingJob?.cancel()
         loop?.cancel()

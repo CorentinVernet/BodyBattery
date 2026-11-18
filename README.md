@@ -186,6 +186,24 @@ ports instead of failing, and advertises the one it actually got.
 
 ---
 
+
+### Bluetooth socket, independent of Play Services
+
+Because the Data Layer does not deliver on every device pair, the two apps also
+talk over a plain Bluetooth RFCOMM socket. The watch and phone are paired at the
+system level, so this works even when the phone is on mobile data and the watch
+is not on Wi-Fi — the case the local HTTP server cannot serve.
+
+- the phone listens on a fixed service UUID (Protocol.BLUETOOTH_UUID);
+- the watch opens the socket, writes one JSON reading per line, and gets the
+  gauge state back on the same connection;
+- the socket is kept open between sends: Bluetooth is already up for the Wear
+  connection, so a line costs almost nothing, while reconnecting each time would
+  page the phone.
+
+Channel order on the watch: local HTTP first (cheapest when both are on the same
+network), then this socket, then the Data Layer as a last resort.
+
 ## What the watch can measure
 
 Verified in the sources of `health-services-client` 1.1.0: Wear OS exposes

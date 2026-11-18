@@ -105,6 +105,8 @@ class WatchActivity : AppCompatActivity() {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             voulues += Manifest.permission.BLUETOOTH_CONNECT
+            // Needed to cancel an ongoing discovery before opening the socket.
+            voulues += Manifest.permission.BLUETOOTH_SCAN
         }
         val aDemander = voulues.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED

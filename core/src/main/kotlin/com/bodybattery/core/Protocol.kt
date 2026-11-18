@@ -27,6 +27,23 @@ object Protocol {
     const val NOM_SERVICE_NSD = "BodyBattery"
 
     /**
+     * Bluetooth RFCOMM service.
+     *
+     * The watch and the phone are paired at the system level, so a plain
+     * Bluetooth socket between them works without Play Services. That matters:
+     * it is the only channel that keeps working when the phone is on mobile data
+     * and the watch is not on Wi-Fi, and the Data Layer does not deliver on every
+     * device pair.
+     *
+     * Both sides must use the same UUID.
+     */
+    const val BLUETOOTH_UUID = "5b0d3c8e-2f4a-4c1b-9a77-8e6f0d2b4c11"
+    const val BLUETOOTH_SERVICE_NAME = "BodyBattery"
+
+    /** Ends a request/response exchange on the Bluetooth channel. */
+    const val END_OF_BATCH = "END"
+
+    /**
      * Prefix of the measurement items.
      *
      * Each reading goes out on a **unique** path rather than always
