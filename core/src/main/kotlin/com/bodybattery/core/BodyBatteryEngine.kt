@@ -403,6 +403,34 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
 
     fun history(): List<HistoryPoint> = tracker.items()
 
+    /**
+     * Sleep tracking state, so it can be persisted.
+     *
+     * Without this, a restart in the middle of the night reset the night: the
+     * screen then reported a duration counted from the restart, which is how a
+     * full night ended up displayed as two hours.
+     */
+    fun sleepSnapshot(): SleepSnapshot = SleepSnapshot(
+        asleep = asleep,
+        startMs = sleepStartMs,
+        currentQuality = currentQuality,
+        lastQuality = lastSleepQuality,
+        lastHours = lastNightHours,
+    )
+
+    /** Restores the sleep tracking state saved by [sleepSnapshot]. */
+    fun restoreSleep(snapshot: SleepSnapshot) {
+        asleep = snapshot.asleep
+        sleepStartMs = snapshot.startMs
+        currentQuality = snapshot.currentQuality
+        lastSleepQuality = snapshot.lastQuality
+        lastNightHours = snapshot.lastHours
+        if (asleep) {
+            sleepQuality = snapshot.currentQuality
+            phase = Phase.ASLEEP
+        }
+    }
+
     /** Restarts from a known state (restore after the phone reboots). */
     fun restore(
         restoredLevel: Double,

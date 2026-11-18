@@ -6,6 +6,7 @@ import com.bodybattery.core.BodyBatteryEngine
 import com.bodybattery.core.HistoryPoint
 import com.bodybattery.core.Reading
 import com.bodybattery.core.Settings
+import com.bodybattery.core.SleepSnapshot
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -129,6 +130,12 @@ object SharedState {
             json.put("t", current.updatedAtMs)
             json.put("hr", current.heartRate)
             json.put("strain", current.strain)
+            val sleep = engine.sleepSnapshot()
+            json.put("asleep", sleep.asleep)
+            json.put("sleepStart", sleep.startMs)
+            json.put("sleepQuality", sleep.currentQuality)
+            json.put("lastQuality", sleep.lastQuality)
+            json.put("lastHours", sleep.lastHours)
             val history = JSONArray()
             engine.history().takeLast(2000).forEach {
                 history.put(JSONArray().put(it.tMs).put(it.level))
@@ -149,6 +156,15 @@ object SharedState {
             val heartRate = json.optDouble("hr", 0.0)
             val strain = json.optDouble("strain", 0.0)
             engine.restore(level, t, heartRate, strain)
+            engine.restoreSleep(
+                SleepSnapshot(
+                    asleep = json.optBoolean("asleep", false),
+                    startMs = json.optLong("sleepStart", 0L),
+                    currentQuality = json.optDouble("sleepQuality", 1.0),
+                    lastQuality = json.optDouble("lastQuality", 1.0),
+                    lastHours = json.optDouble("lastHours", 0.0),
+                ),
+            )
             state = engine.state(t)
         } catch (_: Exception) {
         }

@@ -96,6 +96,10 @@ class BatteryService : WearableListenerService() {
         declareCapability()
         registerListeners()
         startLocalServer()
+        // Re-arms the watchdog: a background service can be killed by the system
+        // (it was found dead after a night, so the watch was talking to nobody),
+        // and this alarm is what brings it back.
+        KeepAliveReceiver.schedule(this)
         // Items written while the app was closed are still there.
         scope.launch {
             delay(1_500)

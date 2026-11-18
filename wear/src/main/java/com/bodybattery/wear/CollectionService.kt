@@ -16,6 +16,8 @@ import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.CapabilityInfo
 import com.google.android.gms.wearable.MessageClient
 import com.google.android.gms.wearable.MessageEvent
+import com.bodybattery.core.readingFromJson
+import java.io.File
 import com.google.android.gms.wearable.Node
 import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.Wearable
@@ -62,6 +64,55 @@ class CollectionService : WearableListenerService() {
     private var packetsSent = 0L
     private var offlinePackets = 0L
     private var sequence = 0L
+
+    /** Timestamp of the last successful send, and of the last burst/publish. */
+    @Volatile private var lastSuccessMs = 0L
+    @Volatile private var lastBurstMs = 0L
+    @Volatile private var lastPublishMs = 0L
+    @Volatile private var lastDiscoveryMs = 0L
+
+    /**
+     * Readings waiting for a link.
+     *
+     * The queue used to live only in memory, so everything collected while the
+     * phone was unreachable — a whole day at work — was lost the first time the
+     * service restarted. It is now written to disk.
+     */
+    private val pendingFile: File by lazy { File(filesDir, "pending_readings.jsonl") }
+
+    private fun saveQueue() {
+        try {
+            val snapshot = synchronized(queue) { queue.toList() }
+            pendingFile.writeText(snapshot.joinToString("\n") { it.toJson(0L) })
+        } catch (e: Exception) {
+            Log.w(TAG, "could not persist the queue: ${e.message}")
+        }
+    }
+
+    private fun loadQueue() {
+        try {
+            if (!pendingFile.exists()) return
+            var loaded = 0
+            pendingFile.readLines().forEach { line ->
+                if (line.isBlank()) return@forEach
+                val reading = readingFromJson(line) ?: return@forEach
+                synchronized(queue) {
+                    if (queue.size < MAX_PENDING) {
+                        queue.addLast(reading)
+                        loaded++
+                    }
+                }
+            }
+            pendingFile.delete()
+            if (loaded > 0) {
+                offlinePackets = loaded.toLong()
+                WatchState.lastMessage = "$loaded reading(s) restored"
+                Log.i(TAG, "$loaded pending reading(s) restored from disk")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "could not restore the queue: ${e.message}")
+        }
+    }
     private var accusésRecus = 0L
 
     /** True while the phone's Wi-Fi server responds. */
@@ -79,6 +130,9 @@ class CollectionService : WearableListenerService() {
         executor = Executors.newSingleThreadScheduledExecutor()
         startForeground()
 
+        // Readings collected while the phone was unreachable come back first.
+        loadQueue()
+
         // Heart rate is handled by Health Services: it alone decides the optical
         // sensor rate, which is the least expensive channel.
         sensors.start(
@@ -86,31 +140,24 @@ class CollectionService : WearableListenerService() {
             onPas = { n -> synchronized(lock) { windowSteps += n } },
         )
 
-        // Movement is NOT read continuously. A short, repeated burst gives a
-        // responsive gauge without draining the watch: the accelerometer at
-        // 10 Hz costs almost nothing; it was leaving it on permanently that was
-        // expensive.
-        executor.scheduleAtFixedRate({ movementBurst() }, 3, CADENCE_RAFALE_S, TimeUnit.SECONDS)
-
-        // Regular publishing: heart rate changes fast, so it is sent often even
-        // when the last movement burst is a few minutes old.
-        executor.scheduleAtFixedRate({ publishWindow() }, PERIODE_ENVOI_S, PERIODE_ENVOI_S, TimeUnit.SECONDS)
+        // Everything is driven by one slow tick. The cadence adapts to whether the
+        // phone answers: retrying a dead link every 30 s during a whole night is
+        // what drained half the battery. When the phone is unreachable, the watch
+        // collects less often and stops hammering the radio.
+        executor.scheduleWithFixedDelay({ tick() }, TICK_S, TICK_S, TimeUnit.SECONDS)
 
         // Phone discovery on the local network (DNS-SD): this replaces any
-        // hard-coded address. Restarted regularly, because a DHCP lease renewal
-        // is enough to change the address.
+        // hard-coded address.
         decouverte = PhoneDiscovery(this) { found ->
             val changement = address == null || address?.ip != found.ip
             address = found
             WatchState.dernierCanal = "Wi-Fi"
             WatchState.lastMessage = "phone found: ${found.ip}:${found.port}"
+            lastDiscoveryMs = System.currentTimeMillis()
             if (changement) executor.execute { flushQueue() }
         }
         decouverte?.start()
-        executor.scheduleAtFixedRate({
-            // Discovery sometimes stops on its own: we restart it.
-            decouverte?.start()
-        }, 30, 120, TimeUnit.SECONDS)
+        lastDiscoveryMs = System.currentTimeMillis()
 
         // The Data Layer remains a bootstrap channel: when it works, it avoids
         // waiting for network discovery.
@@ -125,7 +172,49 @@ class CollectionService : WearableListenerService() {
             Log.w(TAG, "capability listening failed: ${e.message}")
         }
         WatchState.collecteEnCours = true
-        Log.i(TAG, "collection started (${DUREE_RAFALE_S}s bursts every ${CADENCE_RAFALE_S/60} min)")
+        Log.i(TAG, "collection started (adaptive tick every ${TICK_S}s)")
+    }
+
+    /** True when the watch is actually on the wrist. */
+    private fun watchWornNow(): Boolean =
+        !sensors.disponibiliteFc.contains("OFF_BODY", ignoreCase = true)
+
+    /**
+     * One timer for the whole service.
+     *
+     * Each pass decides what is due: a movement burst, a send, or a discovery
+     * retry. Everything slows down when the phone does not answer, which is the
+     * difference between a watch that lasts the night and one that does not.
+     */
+    private fun tick() {
+        try {
+            val now = System.currentTimeMillis()
+            val connected = now - lastSuccessMs < CONNECTED_WINDOW_MS
+
+            // Movement burst: often when the link is alive, rarely otherwise.
+            val burstEvery = if (connected) CADENCE_RAFALE_S else CADENCE_RAFALE_HORS_LIGNE_S
+            if (now - lastBurstMs >= burstEvery * 1000L) {
+                lastBurstMs = now
+                movementBurst()
+                return
+            }
+
+            // Send: the window is what the phone integrates over.
+            val sendEvery = if (connected) PERIODE_ENVOI_S else PERIODE_ENVOI_HORS_LIGNE_S
+            if (now - lastPublishMs >= sendEvery * 1000L) {
+                lastPublishMs = now
+                publishWindow()
+                return
+            }
+
+            // Discovery: only when there is no address, and not too often.
+            if (address == null && now - lastDiscoveryMs >= DISCOVERY_RETRY_MS) {
+                lastDiscoveryMs = now
+                decouverte?.start()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "tick failed: ${e.message}")
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -133,12 +222,17 @@ class CollectionService : WearableListenerService() {
     /** Last heart-rate sensor availability, for the screen. */
     fun disponibiliteFc(): String = sensors.disponibiliteFc
 
-    /** One accelerometer burst: sensor on, reading, then off. */
+    /** One accelerometer burst: sensors on, reading, then off. */
     private fun movementBurst() {
+        // Heart rate is sampled during the burst only. Leaving the optical sensor
+        // registered all night was the main reason the watch lost half its charge.
+        sensors.beginHeartRate()
         sensors.burst(
             dureeMs = DUREE_RAFALE_S * 1000L,
             cadenceMicroS = 100_000,           // 10 Hz: plenty
         ) { moyenne ->
+            // Whatever the accelerometer did, heart-rate sampling stops here.
+            sensors.endHeartRate()
             if (moyenne >= 0.0) {
                 synchronized(lock) { currentActivity = moyenne }
                 updateNotification()
@@ -185,13 +279,18 @@ class CollectionService : WearableListenerService() {
             } else {
                 val m = Reading(
                     watchTimeMs = System.currentTimeMillis(),
-                    heartRate = if (heartRateCount > 0) heartRateSum / heartRateCount else lastHeartRate,
+                    // Off the wrist there is no heart rate: reusing the last value
+                    // would keep feeding a stale number to the gauge for hours.
+                    heartRate = when {
+                        heartRateCount > 0 -> heartRateSum / heartRateCount
+                        watchWornNow() -> lastHeartRate
+                        else -> 0.0
+                    },
                     rr = emptyList(),          // not exposed by Wear OS
                     activity = currentActivity.coerceAtLeast(0.0),
                     steps = windowSteps,
                     durationS = PERIODE_ENVOI_S.toDouble(),
-                    watchWorn = !sensors.disponibiliteFc
-                        .contains("OFF_BODY", ignoreCase = true),
+                    watchWorn = watchWornNow(),
                 )
                 heartRateSum = 0.0
                 heartRateCount = 0
@@ -207,9 +306,15 @@ class CollectionService : WearableListenerService() {
 
         synchronized(queue) {
             queue.addLast(reading)
-            while (queue.size > 60) queue.removeFirst()
+            // The cap used to be 60 readings, i.e. half an hour. A whole day at
+            // work produces far more than that, so readings were being dropped
+            // exactly when they could not be sent.
+            while (queue.size > MAX_PENDING) queue.removeFirst()
         }
+        // Saved after the send attempt, never before: writing the queue first
+        // would persist a reading that is about to be delivered.
         flushQueue()
+        saveQueue()
         updateNotification(reading)
     }
 
@@ -232,9 +337,12 @@ class CollectionService : WearableListenerService() {
         if (!enCoursEnvoi.compareAndSet(false, true)) return
 
         val batch = synchronized(queue) {
-            val l = queue.toList()
-            queue.clear()
-            l
+            // Bounded: after a long outage the queue can hold thousands of
+            // readings, and sending them all in one pass would block the worker
+            // for a long time. The rest goes out on the following ticks.
+            val liste = queue.take(MAX_BATCH)
+            repeat(liste.size) { queue.removeFirst() }
+            liste
         }
         if (batch.isEmpty()) {
             WatchState.lastMessage = "nothing to send"
@@ -359,6 +467,7 @@ class CollectionService : WearableListenerService() {
                     if (code == 200) {
                         succeeded++
                         packetsSent++
+                        lastSuccessMs = System.currentTimeMillis()
                         WatchState.majEnvoi(packetsSent)
                         // The response contains the state: no need to wait for a
                         // return message anymore.
@@ -380,6 +489,7 @@ class CollectionService : WearableListenerService() {
                 Log.w(TAG, "POST failed: ${e.message}")
             }
         }
+        saveQueue()
         if (succeeded > 0) {
             // Cumulative, not just the last batch: that total is what gets displayed.
             accusésRecus += succeeded
@@ -555,6 +665,8 @@ class CollectionService : WearableListenerService() {
 
     override fun onDestroy() {
         WatchState.collecteEnCours = false
+        // Anything still waiting for a link is written to disk before leaving.
+        saveQueue()
         try {
             sensors.stop()
         } catch (_: Exception) {
@@ -571,31 +683,46 @@ class CollectionService : WearableListenerService() {
     companion object {
         private const val TAG = "CollectionService"
 
-        /**
-         * Duration of one accelerometer burst.
-         *
-         * 30 s at 10 Hz: long enough for a stable mean, short enough not to weigh
-         * on the battery.
-         */
-        const val DUREE_RAFALE_S = 30L
+        /** Length of one accelerometer burst. */
+        const val DUREE_RAFALE_S = 20L
 
-        /**
-         * Interval between two bursts: 3 minutes.
-         *
-         * Trade-off between responsiveness and battery life. It is the sensor
-         * that must be spaced out, not the send: a burst lasts only 30 s out of
-         * 180, i.e. 17% of the time, at a very low rate.
-         */
+        /** Cadence of the single service timer. */
+        const val TICK_S = 15L
+
+        /** Burst interval while the phone answers. */
         const val CADENCE_RAFALE_S = 180L
 
         /**
-         * Interval between two sends to the phone: 30 s.
+         * Burst interval when the phone does not answer.
          *
-         * An HTTP POST of a few dozen bytes costs infinitely less than the
-         * optical sensor or the accelerometer. Heart rate changes fast: sending
-         * often keeps the gauge alive.
+         * The point is not to keep a live gauge nobody can see: it is to record
+         * enough to rebuild the day once the link is back. Sampling ten times
+         * less matters over a whole night.
          */
+        const val CADENCE_RAFALE_HORS_LIGNE_S = 600L
+
+        /** Send interval while the phone answers. */
         const val PERIODE_ENVOI_S = 30L
+
+        /** Send interval when it does not: nothing is lost, but the radio rests. */
+        const val PERIODE_ENVOI_HORS_LIGNE_S = 300L
+
+        /** How long a successful send keeps the link considered alive. */
+        const val CONNECTED_WINDOW_MS = 300_000L
+
+        /** Minimum gap between two DNS-SD retries when no address is known. */
+        const val DISCOVERY_RETRY_MS = 300_000L
+
+        /**
+         * Cap on the number of readings kept while offline.
+         *
+         * At one reading every 5 minutes that is about 35 days, far more than any
+         * realistic outage, and it keeps the file small.
+         */
+        const val MAX_PENDING = 10_000
+
+        /** Readings sent per flush: the remainder waits for the next tick. */
+        const val MAX_BATCH = 200
 
         /**
          * Capability the phone app declares so it can be found without relying on

@@ -81,3 +81,17 @@ data class SleepSummary(
     val durationHours: Double,
     val qualite: Double,
 )
+
+/**
+ * Persistable sleep-tracking state.
+ *
+ * The engine keeps this in memory while it runs; carrying it across a restart is
+ * what stops a full night from being reported as a couple of hours.
+ */
+data class SleepSnapshot(
+    val asleep: Boolean = false,
+    val startMs: Long = 0L,
+    val currentQuality: Double = 1.0,
+    val lastQuality: Double = 1.0,
+    val lastHours: Double = 0.0,
+)

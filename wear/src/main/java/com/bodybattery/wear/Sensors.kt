@@ -67,15 +67,44 @@ class Sensors(private val context: Context) {
     private var accel: Sensor? = null
     private var accelListener: SensorEventListener? = null
 
+    /** Consumer for heart-rate samples, kept so sampling can be turned on and off. */
+    private var fcHandler: ((Double) -> Unit)? = null
+
     /** Accumulators for the burst under way. */
     private var somme = 0.0
     private var sommeCarres = 0.0
     private var nb = 0
 
+    /**
+     * Prepares the sensors without turning the optical heart-rate sensor on.
+     *
+     * Continuous heart rate is by far the most expensive thing this app can ask
+     * for: keeping it on all night is what cost half the battery. Sampling is
+     * driven by the collection bursts instead, through [beginHeartRate] and
+     * [endHeartRate], which brings the duty cycle down to a few percent.
+     */
     fun start(onFc: (Double) -> Unit, onPas: (Int) -> Unit) {
-        demarrerFc(onFc)
+        fcHandler = onFc
         demarrerPas(onPas)
         accel = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    }
+
+    /** Turns heart-rate sampling on for the duration of a burst. */
+    fun beginHeartRate() {
+        if (fcCallback != null) return
+        val handler = fcHandler ?: return
+        demarrerFc(handler)
+    }
+
+    /** Turns heart-rate sampling off again. */
+    fun endHeartRate() {
+        val cb = fcCallback ?: return
+        fcCallback = null
+        try {
+            measureClient.unregisterMeasureCallbackAsync(DataType.HEART_RATE_BPM, cb)
+        } catch (e: Throwable) {
+            Log.w(TAG, "HR unregistration failed: ${e.message}")
+        }
     }
 
     // ----------------------------------------------------------------- HR ----

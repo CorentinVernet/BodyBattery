@@ -184,4 +184,53 @@ class QualiteSommeilTest {
                 "(got ${after.sleepHours}) — otherwise the screen reports « 0 h 00 »",
         )
     }
+
+    @Test
+    fun `a restart in the middle of the night keeps the night counting`() {
+        // Reproduces what happened for real: the phone service was killed during
+        // the night, and the next morning the screen announced two hours of sleep
+        // instead of the whole night.
+        val first = BodyBatteryEngine()
+        var t = t0()
+        first.add(Reading(t, heartRate = 70.0, activity = 0.2), t)
+        t += 60_000
+
+        // Four hours of sleep, then the process dies.
+        repeat(240) {
+            first.add(Reading(t, heartRate = 52.0, rr = List(12) { 1150.0 }, activity = 0.03), t)
+            t += 60_000
+        }
+        val snapshot = first.sleepSnapshot()
+        assertTrue(snapshot.asleep, "the engine should be asleep before the restart")
+        assertTrue(
+            snapshot.startMs > 0L,
+            "the moment sleep started must be part of the snapshot",
+        )
+
+        // New process: same clock, restored sleep state.
+        val second = BodyBatteryEngine()
+        second.restore(first.state(t).level, t)
+        second.restoreSleep(snapshot)
+
+        val restored = second.state(t)
+        assertTrue(
+            restored.phase == Phase.ASLEEP,
+            "the restored engine must still consider itself asleep",
+        )
+        assertTrue(
+            restored.sleepHours > 3.5,
+            "the night must keep its four hours after the restart " +
+                "(got ${restored.sleepHours}) — otherwise the morning reports a fraction",
+        )
+
+        // Two more hours finish the night.
+        repeat(120) {
+            second.add(Reading(t, heartRate = 52.0, rr = List(12) { 1150.0 }, activity = 0.03), t)
+            t += 60_000
+        }
+        assertTrue(
+            second.state(t).sleepHours > 5.5,
+            "the night should reach about six hours in total",
+        )
+    }
 }
