@@ -56,18 +56,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Bluetooth is the only transport: this service collects the sensors
+             and writes to the paired phone over an RFCOMM socket. -->
         <service
             android:name=".CollectionService"
-            android:exported="true"
-            android:foregroundServiceType="health">
-            <intent-filter>
-                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
-                <data
-                    android:scheme="wear"
-                    android:host="*"
-                    android:pathPrefix="/bodybattery" />
-            </intent-filter>
-        </service>
+            android:exported="false"
+            android:foregroundServiceType="health" />
 
         <!-- Restarts the collection service after a reboot. -->
         <receiver

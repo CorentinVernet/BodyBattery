@@ -83,26 +83,30 @@ class BluetoothBridge(
         while (running) {
             try {
                 val bt = adapter ?: return
-                val server = bt.listenUsingRfcommWithServiceRecord(
+                // One listening socket for the whole lifetime of the service.
+                val server = serverSocket ?: bt.listenUsingRfcommWithServiceRecord(
                     Protocol.BLUETOOTH_SERVICE_NAME,
                     uuid,
-                )
-                serverSocket = server
-                // Blocks until the watch connects; the socket is kept for the
-                // whole exchange and for the following ones.
+                ).also { serverSocket = it }
+
                 val socket = server.accept()
                 connected = true
                 Log.i(TAG, "watch connected over Bluetooth")
                 serve(socket)
             } catch (e: Exception) {
-                if (running) {
-                    Log.w(TAG, "Bluetooth accept failed: ${e.message}")
-                    // A short pause avoids a hot loop when Bluetooth is off.
-                    try {
-                        Thread.sleep(5_000)
-                    } catch (_: InterruptedException) {
-                        return
-                    }
+                if (!running) return
+                Log.w(TAG, "Bluetooth accept failed: ${e.message}")
+                // The listening socket is probably unusable: drop it so the next
+                // pass recreates one.
+                try {
+                    serverSocket?.close()
+                } catch (_: Exception) {
+                }
+                serverSocket = null
+                try {
+                    Thread.sleep(5_000)
+                } catch (_: InterruptedException) {
+                    return
                 }
             } finally {
                 connected = false
@@ -143,12 +147,12 @@ class BluetoothBridge(
         } catch (e: Exception) {
             Log.w(TAG, "Bluetooth session ended: ${e.message}")
         } finally {
+            // Only the client socket is closed here. The listening socket must
+            // stay open: closing it after every session made the watch's next
+            // connection fail with "socket might closed or timeout", which is
+            // exactly why the phone looked dead for a whole night.
             try {
                 socket.close()
-            } catch (_: Exception) {
-            }
-            try {
-                serverSocket?.close()
             } catch (_: Exception) {
             }
         }

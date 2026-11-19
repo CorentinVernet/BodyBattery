@@ -40,20 +40,20 @@ app/
 │   ├── Settings.kt              every tunable constant of the model
 │   ├── BodyBatteryEngine.kt     charge/drain integration, sleep quality
 │   ├── Reading.kt               the packet exchanged + the exposed state
-│   └── Protocol.kt              JSON serialisation, paths, DNS-SD service type
+│   └── Protocol.kt              JSON serialisation + the Bluetooth service UUID
 ├── mobile/      phone app
 │   ├── ui/BatteryView.kt        hand-drawn battery
 │   ├── ui/SettingsActivity.kt   profile, language, theme
 │   ├── Preferences.kt           preference storage
-│   ├── NsdAdvertiser.kt         DNS-SD advertisement of the server
-│   ├── MeasurementServer.kt     local HTTP server
-│   ├── BatteryService.kt        background service: receive, poll, address
+│   ├── BluetoothBridge.kt       RFCOMM server for the watch
+│   ├── BatteryService.kt        foreground service, watchdog, notification
+│   ├── KeepAliveReceiver.kt     restarts the service if the system kills it
 │   ├── SharedState.kt           shared state, persisted to disk
 │   └── MainActivity.kt
 └── wear/        watch app
     ├── Sensors.kt               Health Services + accelerometer bursts
-    ├── PhoneDiscovery.kt        DNS-SD lookup of the phone
-    ├── CollectionService.kt     aggregation, send over HTTP or Data Layer
+    ├── BluetoothChannel.kt      RFCOMM client towards the phone
+    ├── CollectionService.kt     sampling, on-disk queue, sending
     ├── WearBatteryView.kt       battery for a round screen
     └── WatchActivity.kt
 ```
@@ -133,76 +133,42 @@ Waking is triggered by a clear movement or a rise in heart rate.
 
 ## Watch ↔ phone communication
 
-**This is the delicate part of the project.**
+**Bluetooth only, and deliberately so.**
 
-The normal path between Wear OS and a phone is the *Data Layer* (Play Services).
-On the device pair this was developed against, it **does not deliver**: the Play
-Services logs say so explicitly
+A Wear OS watch has three possible links to its phone: the *Data Layer* (Play
+Services), Wi-Fi on the local network, and a plain Bluetooth socket. This project
+uses the third one, because the other two kept failing in real use:
+
+- the **Data Layer** does not deliver on this device pair at all
+  (`W/WearableService: Failed to deliver message to AppKey[...]`, and no data
+  item ever reaches the phone);
+- **Wi-Fi** only works while both devices share a network, which stops being true
+  as soon as you leave home, travel, or change network — and corporate networks
+  usually block the multicast DNS-SD relies on.
+
+The watch and the phone are paired at the system level, so an RFCOMM socket
+between them works everywhere the Wear connection works, on any network, with
+the phone on mobile data, and without Play Services.
 
 ```
-W/WearableService: Failed to deliver message to AppKey[...];
-   Event[onMessageReceived, action=/bodybattery/..., source=c7a5774a]
+watch ──reading (JSON, one line)──> phone : RFCOMM socket
+      <──gauge state (JSON, one line)──
 ```
 
-while telemetry shows the data does leave over Bluetooth (`DataItem SET`
-increments). The delivery layer towards the apps is what fails, and no
-application code can fix that.
-
-The watch therefore tries **two channels in order**:
-
-```
-1. HTTP on the local network
-   watch ──POST /reading──> phone server :8080
-         <──200 + JSON state──
-2. Data Layer (Bluetooth) as a fallback, if no POST succeeds
-```
-
-**No address is configured anywhere.** The watch finds the phone by itself
-through a DNS-SD advertisement: the phone publishes a `_bodybattery._tcp` service
-(`NsdAdvertiser`), the watch looks it up and resolves it (`PhoneDiscovery`). This
-works on any network, and survives an address change or a network change.
-
-- The phone opens a small HTTP server (`MeasurementServer`), advertises the
-  service, and displays its address on screen for diagnostics.
-- The watch resolves the service and posts each reading. **The HTTP response
-  carries the gauge state**, which is what replaces a return message.
-- The phone re-reads the Data Layer **every 10 s**, which makes the Bluetooth
-  fallback genuinely usable.
-- Off Wi-Fi (5G, travelling), the watch switches to the Data Layer: readings
-  stay queued and go out over HTTP again once the network is back.
-- If the Data Layer does not deliver either, readings stay queued on the watch —
-  nothing is lost.
-
-The server only accepts `POST /reading` and `GET /state`, and returns nothing but
-the gauge state. It can therefore be tested from a computer on the same network:
-
-```bash
-curl http://<PHONE_IP>:8080/state
-# {"v":1,"level":66.06,"percentage":66,"strain":4.27,"phase":"ASLEEP",...}
-```
-
-If port 8080 is taken by another application, the server tries the next nine
-ports instead of failing, and advertises the one it actually got.
+- `BluetoothBridge` (phone) listens once, for the lifetime of the service, on a
+  fixed service UUID. It must not be closed between sessions: closing it made the
+  watch's next connection fail with *"socket might closed or timeout"*, which is
+  what silently broke a whole night.
+- `BluetoothChannel` (watch) keeps the socket open between sends. Bluetooth is
+  already up for the Wear connection, so a line costs almost nothing; only the
+  read needs a watchdog, since a Bluetooth socket has no `SO_TIMEOUT`.
+- Every reading is acknowledged with the current state, so the watch displays the
+  same gauge as the phone.
+- When the phone is out of range, readings are **written to disk** (up to 10 000)
+  and sent as soon as the link comes back, in batches of 200.
 
 ---
 
-
-### Bluetooth socket, independent of Play Services
-
-Because the Data Layer does not deliver on every device pair, the two apps also
-talk over a plain Bluetooth RFCOMM socket. The watch and phone are paired at the
-system level, so this works even when the phone is on mobile data and the watch
-is not on Wi-Fi — the case the local HTTP server cannot serve.
-
-- the phone listens on a fixed service UUID (Protocol.BLUETOOTH_UUID);
-- the watch opens the socket, writes one JSON reading per line, and gets the
-  gauge state back on the same connection;
-- the socket is kept open between sends: Bluetooth is already up for the Wear
-  connection, so a line costs almost nothing, while reconnecting each time would
-  page the phone.
-
-Channel order on the watch: local HTTP first (cheapest when both are on the same
-network), then this socket, then the Data Layer as a last resort.
 
 ## What the watch can measure
 
@@ -211,7 +177,7 @@ Verified in the sources of `health-services-client` 1.1.0: Wear OS exposes
 
 | Data | Source | Rate | Use |
 |---|---|---|---|
-| **Movement** | Android accelerometer (standard deviation of the magnitude) | 30 s bursts every 3 min | **drives the drain** |
+| **Movement** | Android accelerometer (standard deviation of the magnitude) | 20 s bursts every 3 min | **drives the drain** |
 | **Heart rate** | Health Services `HEART_RATE_BPM` | ~1 s | raises strain |
 | **Steps** | Health Services `STEPS` | — | **not supported** on the test watch |
 
