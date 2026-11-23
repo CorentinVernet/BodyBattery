@@ -186,6 +186,34 @@ class QualiteSommeilTest {
     }
 
     @Test
+    fun `a still watch reporting no heart rate does not start a night`() {
+        // The journal showed a bogus "woke up after 0.5 h" while the watch was on
+        // a table: it reported itself as worn, but with no heart rate at all.
+        // Stillness alone is not sleep.
+        val engine = BodyBatteryEngine()
+        var t = t0()
+        engine.add(Reading(t, heartRate = 70.0, activity = 0.2, watchWorn = true), t)
+        t += 60_000
+
+        repeat(120) {
+            engine.add(
+                Reading(t, heartRate = 0.0, activity = 0.0, watchWorn = true),
+                t,
+            )
+            t += 60_000
+        }
+        val state = engine.state(t)
+        assertTrue(
+            state.phase == Phase.AWAKE,
+            "with no heart-rate sample at all, a still watch must not be asleep",
+        )
+        assertTrue(
+            state.sleepHours < 0.5,
+            "no night should be recorded (got ${state.sleepHours} h)",
+        )
+    }
+
+    @Test
     fun `a watch left off the wrist does not count as a night`() {
         // Reproduces the real failure: the watch sat on its charger for days, was
         // taken for sleeping the whole time, and the screen ended up reporting

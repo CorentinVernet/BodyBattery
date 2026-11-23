@@ -41,6 +41,9 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
     private var sleepStartMs = 0L
     private var lastMovementMs = 0L
 
+    /** Last moment a real heart-rate sample was received. */
+    private var lastHeartRateSeenMs = 0L
+
     /** Quality of the current night (0-1): drives both the rate AND the ceiling. */
     private var sleepQuality = 1.0
     private var currentQuality = 1.0
@@ -105,6 +108,7 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
             lastMovementMs = t
             accountingDay = dayIndex(t)
             applyReading(reading)
+            if (reading.heartRate > 20.0) lastHeartRateSeenMs = t
             tracker.add(t, level)
             return state(t)
         }
@@ -118,6 +122,7 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
         measuredAtMs = reading.watchTimeMs
 
         applyReading(reading)
+        if (reading.heartRate > 20.0) lastHeartRateSeenMs = t
         updatePhase(t, reading)
         evaluateSleepQuality(t)
         computeFlows(t)
@@ -195,7 +200,13 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
 
         if (!asleep) {
             val calmeDepuisMin = (t - lastMovementMs) / 60000.0
-            if (calmeDepuisMin >= settings.minSleepDurationMin) {
+            // A night needs a living heart behind it. A watch lying on a table is
+            // still with no heart rate at all, and declaring sleep there is how a
+            // bogus half-hour night showed up in the journal while nobody was
+            // wearing it. At least one real sample must be recent.
+            val heartRateRecent = lastHeartRateSeenMs > 0L &&
+                (t - lastHeartRateSeenMs) <= HEART_RATE_MEMORY_MS
+            if (calmeDepuisMin >= settings.minSleepDurationMin && heartRateRecent) {
                 asleep = true
                 sleepStartMs = t - (settings.minSleepDurationMin * 60000.0).toLong()
             }
@@ -511,6 +522,14 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
          * failed), not slept on. An unbounded night is how the screen once
          * reported 51 hours of sleep on a gauge stuck at 0 %.
          */
+        /**
+         * How long a heart-rate sample stays meaningful for sleep detection.
+         *
+         * The watch samples the optical sensor during its bursts, so several
+         * minutes can separate two values even when it is worn.
+         */
+        const val HEART_RATE_MEMORY_MS = 15 * 60_000L
+
         const val MAX_NIGHT_MIN = 16 * 60.0
         const val MAX_NIGHT_HOURS = 16.0
     }
