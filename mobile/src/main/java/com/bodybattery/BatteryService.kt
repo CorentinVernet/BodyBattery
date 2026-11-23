@@ -38,18 +38,43 @@ class BatteryService : Service() {
     private var bridge: BluetoothBridge? = null
     private var notificationJob: Job? = null
 
+    /** Last time a reading produced a line in the plain view. */
+    private var lastPlainReadingMs = 0L
+
     override fun onCreate() {
         super.onCreate()
         SharedState.initialise(this)
+        Journal.initialise(this)
+        Journal.log(
+            getString(R.string.journal_service_started),
+            "service onCreate, pid=${android.os.Process.myPid()}",
+        )
         startForeground()
         startBluetooth()
         KeepAliveReceiver.schedule(this)
+        Journal.log(
+            getString(R.string.journal_watchdog),
+            "KeepAlive alarm scheduled, every 15 min",
+        )
 
         // Keeps the notification and the data age fresh.
         notificationJob = scope.launch {
+            var lastAgeWarnedMin = -1
             while (true) {
                 delay(30_000)
                 updateNotification()
+                val ageMin = (SharedState.state?.dataAgeS ?: 0.0) / 60.0
+                // A silent watch is the most common failure: say it once, not
+                // every tick.
+                if (ageMin >= 5.0 && ageMin.toInt() / 5 != lastAgeWarnedMin) {
+                    lastAgeWarnedMin = ageMin.toInt() / 5
+                    Journal.log(
+                        getString(R.string.journal_stale, ageMin.toInt()),
+                        "no reading for ${"%.1f".format(ageMin)} min, " +
+                            "readings=${SharedState.readingsReceived}",
+                    )
+                }
+                if (ageMin < 5.0) lastAgeWarnedMin = -1
             }
         }
     }
@@ -64,10 +89,56 @@ class BatteryService : Service() {
 
     private fun startBluetooth() {
         bridge?.stop()
+        Journal.log(
+            getString(R.string.journal_bluetooth_listening),
+            "BluetoothBridge.start() uuid=${com.bodybattery.core.Protocol.BLUETOOTH_UUID}",
+        )
         bridge = BluetoothBridge(
             context = this,
             onReading = { reading ->
+                val before = SharedState.state
                 SharedState.onReading(reading, System.currentTimeMillis())
+                val after = SharedState.state
+                if (after != null) {
+                    val now = System.currentTimeMillis()
+                    val plainDue = now - lastPlainReadingMs >= 5 * 60_000L
+                    if (plainDue) lastPlainReadingMs = now
+                    Journal.log(
+                        if (plainDue) {
+                            getString(
+                                R.string.journal_reading,
+                                reading.heartRate.toInt(),
+                                reading.activity,
+                                after.percentage,
+                            )
+                        } else {
+                            ""
+                        },
+                        "reading hr=${"%.1f".format(reading.heartRate)} " +
+                            "act=${"%.3f".format(reading.activity)} worn=${reading.watchWorn} " +
+                            "-> level=${"%.2f".format(after.level)} " +
+                            "strain=${"%.1f".format(after.strain)} phase=${after.phase} " +
+                            "age=${"%.0f".format(after.dataAgeS)}s",
+                    )
+                    // Sleep transitions are the ones worth seeing explicitly.
+                    if (before?.phase != Phase.ASLEEP && after.phase == Phase.ASLEEP) {
+                        Journal.log(
+                            getString(R.string.journal_sleep_start),
+                            "asleep, level=${"%.2f".format(after.level)}",
+                        )
+                    }
+                    if (before?.phase == Phase.ASLEEP && after.phase != Phase.ASLEEP) {
+                        Journal.log(
+                            getString(
+                                R.string.journal_sleep_end,
+                                "${"%.1f".format(after.sleepHours)} h",
+                            ),
+                            "awake after ${"%.2f".format(after.sleepHours)} h, " +
+                                "quality=${"%.2f".format(after.sleepQuality)} " +
+                                "level=${"%.2f".format(after.level)}",
+                        )
+                    }
+                }
                 updateNotification()
             },
             stateJson = {

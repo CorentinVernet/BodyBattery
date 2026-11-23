@@ -47,6 +47,7 @@ class SettingsActivity : AppCompatActivity() {
         configureAppearance()
         configureLanguage()
         configureReset()
+        configureJournal()
     }
 
     // ----------------------------------------------------------------- profile
@@ -214,6 +215,13 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.bouton_reinitialiser).setOnClickListener {
             SharedState.resetGauge()
             Toast.makeText(this, R.string.reset_gauge_done, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Opens the journal, where the app explains what it has been doing. */
+    private fun configureJournal() {
+        findViewById<android.view.View>(R.id.carte_journal).setOnClickListener {
+            startActivity(android.content.Intent(this, JournalActivity::class.java))
         }
     }
 

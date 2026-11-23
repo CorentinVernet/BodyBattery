@@ -97,6 +97,10 @@ object SharedState {
         state = engine.state(now)
         save()
         notifyListeners()
+        Journal.log(
+            "Gauge reset",
+            "resetGauge: level=${'$'}{engine.state(now).level} at=${'$'}now",
+        )
     }
 
     fun addListener(listener: (BatteryState?) -> Unit) {

@@ -43,6 +43,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Journal: what the app did, plain or raw. -->
+        <activity
+            android:name=".ui.JournalActivity"
+            android:exported="false"
+            android:label="@string/journal_title"
+            android:parentActivityName=".MainActivity" />
+
         <!-- Settings screen: heart profile, language, theme, technical details. -->
         <activity
             android:name=".ui.SettingsActivity"

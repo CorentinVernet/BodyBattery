@@ -80,4 +80,24 @@
     <string name="resting_hr_auto_value">Automatique · apprise à partir des mesures</string>
     <string name="reset_gauge">Remettre la jauge à 65 %%</string>
     <string name="reset_gauge_done">Jauge réinitialisée</string>
+
+    <!-- Journal -->
+    <string name="journal_title">Journal</string>
+    <string name="journal_plain">Simple</string>
+    <string name="journal_raw">Brut</string>
+    <string name="journal_empty">Rien d\'enregistré pour l\'instant. Laisse l\'app tourner un moment.</string>
+    <string name="journal_share">Partager</string>
+    <string name="journal_clear">Effacer</string>
+    <string name="journal_open">Ouvrir le journal</string>
+    <string name="journal_open_desc">Ce que l\'app a fait, en clair ou en version brute</string>
+    <string name="journal_service_started">Service démarré</string>
+    <string name="journal_bluetooth_listening">À l\'écoute de la montre en Bluetooth</string>
+    <string name="journal_watch_connected">Montre connectée</string>
+    <string name="journal_reading">Mesure : %1$d bpm, mouvement %2$.2f → %3$d %%</string>
+    <string name="journal_sleep_start">Sommeil détecté</string>
+    <string name="journal_sleep_end">Réveil après %1$s</string>
+    <string name="journal_stale">Aucune mesure depuis %1$d min</string>
+    <string name="journal_reset">Jauge remise à %1$d %%</string>
+    <string name="journal_error">Problème : %1$s</string>
+    <string name="journal_watchdog">Surveillance armée</string>
 </resources>

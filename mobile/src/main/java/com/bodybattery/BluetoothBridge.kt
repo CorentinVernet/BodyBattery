@@ -92,10 +92,18 @@ class BluetoothBridge(
                 val socket = server.accept()
                 connected = true
                 Log.i(TAG, "watch connected over Bluetooth")
+                Journal.log(
+                    context.getString(R.string.journal_watch_connected),
+                    "RFCOMM session opened",
+                )
                 serve(socket)
             } catch (e: Exception) {
                 if (!running) return
                 Log.w(TAG, "Bluetooth accept failed: ${e.message}")
+                Journal.log(
+                    context.getString(R.string.journal_error, e.message ?: "accept"),
+                    "accept failed: ${e.javaClass.simpleName}: ${e.message}",
+                )
                 // The listening socket is probably unusable: drop it so the next
                 // pass recreates one.
                 try {

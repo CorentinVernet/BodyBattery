@@ -79,4 +79,24 @@
     <string name="resting_hr_auto_value">Automatic · learned from your readings</string>
     <string name="reset_gauge">Reset the gauge to 65 %%</string>
     <string name="reset_gauge_done">Gauge reset</string>
+
+    <!-- Journal -->
+    <string name="journal_title">Journal</string>
+    <string name="journal_plain">Simple</string>
+    <string name="journal_raw">Raw</string>
+    <string name="journal_empty">Nothing recorded yet. Leave the app running for a while.</string>
+    <string name="journal_share">Share</string>
+    <string name="journal_clear">Clear</string>
+    <string name="journal_open">Open the journal</string>
+    <string name="journal_open_desc">What the app did, in plain words or as raw log</string>
+    <string name="journal_service_started">Service started</string>
+    <string name="journal_bluetooth_listening">Listening for the watch over Bluetooth</string>
+    <string name="journal_watch_connected">Watch connected</string>
+    <string name="journal_reading">Reading: %1$d bpm, movement %2$.2f → %3$d %%</string>
+    <string name="journal_sleep_start">Sleep detected</string>
+    <string name="journal_sleep_end">Woke up after %1$s</string>
+    <string name="journal_stale">No reading for %1$d min</string>
+    <string name="journal_reset">Gauge reset to %1$d %%</string>
+    <string name="journal_error">Problem: %1$s</string>
+    <string name="journal_watchdog">Watchdog armed</string>
 </resources>
