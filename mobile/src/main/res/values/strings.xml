@@ -77,4 +77,6 @@
     <string name="auto_estimate">Estimate automatically</string>
     <string name="max_hr_auto_value">Automatic · about %1$d bpm based on age</string>
     <string name="resting_hr_auto_value">Automatic · learned from your readings</string>
+    <string name="reset_gauge">Reset the gauge to 65 %%</string>
+    <string name="reset_gauge_done">Gauge reset</string>
 </resources>

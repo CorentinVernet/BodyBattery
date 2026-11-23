@@ -84,6 +84,21 @@ object SharedState {
         preferences?.let { engine.updateSettings(it.settings()) }
     }
 
+    /**
+     * Puts the gauge back to its starting value and forgets the current night.
+     *
+     * Needed when a state gets stuck — for example a gauge at 0 % after a bogus
+     * night that ran for days. The person can recover without reinstalling.
+     */
+    fun resetGauge() {
+        val now = System.currentTimeMillis()
+        engine.restore(Settings().initialLevel, now)
+        engine.restoreSleep(SleepSnapshot())
+        state = engine.state(now)
+        save()
+        notifyListeners()
+    }
+
     fun addListener(listener: (BatteryState?) -> Unit) {
         synchronized(listeners) { listeners.add(listener) }
     }

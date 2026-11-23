@@ -176,6 +176,19 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
 
     /** Sleep = near-zero movement plus low heart rate, for `minSleepDurationMin`. */
     private fun updatePhase(t: Long, m: Reading) {
+        // Off the wrist, stillness and a missing heart rate are indistinguishable
+        // from sleep — and that is exactly how a "night" ran for more than 90
+        // hours while the watch sat on its charger. Without skin contact there is
+        // no sleep to record, so the night ends there.
+        if (!m.watchWorn) {
+            if (asleep) {
+                asleep = false
+                recordNightEnd(t)
+            }
+            phase = Phase.AWAKE
+            return
+        }
+
         val mouvement = m.activity >= settings.sleepActivityThreshold
         val coeurActif = heartRate > 0.0 && heartRate >= settings.sleepHeartRateThreshold
         if (mouvement || coeurActif) lastMovementMs = t
@@ -187,12 +200,33 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
                 sleepStartMs = t - (settings.minSleepDurationMin * 60000.0).toLong()
             }
         } else {
+            // A night longer than the cap is not a night: the watch was left on a
+            // table, or wake detection failed. Close it and start clean.
+            val nightMinutes = (t - sleepStartMs) / 60000.0
+            if (nightMinutes > MAX_NIGHT_MIN) {
+                asleep = false
+                recordNightEnd(t)
+                phase = Phase.AWAKE
+                return
+            }
             val immobileDepuisMin = (t - lastMovementMs) / 60000.0
             // clear waking: distinct movement, or heart rate rising durably
             if (immobileDepuisMin < 3.0 && mouvement) asleep = false
             if (immobileDepuisMin < 1.0 && coeurActif) asleep = false
         }
         phase = if (asleep) Phase.ASLEEP else Phase.AWAKE
+    }
+
+    /** Records the night that just ended, clamped to a plausible length. */
+    private fun recordNightEnd(t: Long) {
+        if (currentQuality != 1.0 || sleepStartMs > 0L) {
+            lastSleepQuality = currentQuality
+            if (sleepStartMs > 0L) {
+                lastNightHours = ((t - sleepStartMs) / 3_600_000.0)
+                    .coerceIn(0.0, MAX_NIGHT_HOURS)
+            }
+        }
+        sleepQuality = 1.0
     }
 
     /**
@@ -251,14 +285,7 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
             // Waking: we remember the quality **and the duration** of the night
             // that just ended. Without it, the screen would show "0 h 00 of
             // sleep" as soon as we wake, which makes no sense.
-            if (currentQuality != 1.0 || sleepStartMs > 0L) {
-                lastSleepQuality = currentQuality
-                if (sleepStartMs > 0L) {
-                    lastNightHours = ((t - sleepStartMs) / 3_600_000.0)
-                        .coerceAtLeast(0.0)
-                }
-            }
-            sleepQuality = 1.0
+            recordNightEnd(t)
             return
         }
         if (sleepStartMs <= 0L) return
@@ -395,8 +422,9 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
             pointsSpentToday = pointsSpent,
             sleepQuality = if (asleep) sleepQuality else lastSleepQuality,
             sleepHours = if (asleep && sleepStartMs > 0L) {
-                (tMaintenantMs - sleepStartMs) / 3_600_000.0
-            } else lastNightHours,
+                ((tMaintenantMs - sleepStartMs) / 3_600_000.0)
+                    .coerceIn(0.0, MAX_NIGHT_HOURS)
+            } else lastNightHours.coerceIn(0.0, MAX_NIGHT_HOURS),
             watchWorn = watchWorn,
         )
     }
@@ -475,6 +503,16 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
         /** Plausibility bounds of the learned resting heart rate. */
         const val FC_REPOS_MIN_PLAUSIBLE = 38.0
         const val FC_REPOS_MAX_PLAUSIBLE = 90.0
+
+        /**
+         * Longest night that can still be believed.
+         *
+         * Beyond sixteen hours the watch was left on a table (or wake detection
+         * failed), not slept on. An unbounded night is how the screen once
+         * reported 51 hours of sleep on a gauge stuck at 0 %.
+         */
+        const val MAX_NIGHT_MIN = 16 * 60.0
+        const val MAX_NIGHT_HOURS = 16.0
     }
 }
 

@@ -78,4 +78,6 @@
     <string name="auto_estimate">Estimer automatiquement</string>
     <string name="max_hr_auto_value">Automatique · environ %1$d bpm selon l\'âge</string>
     <string name="resting_hr_auto_value">Automatique · apprise à partir des mesures</string>
+    <string name="reset_gauge">Remettre la jauge à 65 %%</string>
+    <string name="reset_gauge_done">Jauge réinitialisée</string>
 </resources>

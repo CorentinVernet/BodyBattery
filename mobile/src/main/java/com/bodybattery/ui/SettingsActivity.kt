@@ -12,6 +12,8 @@ import com.bodybattery.Preferences
 import com.bodybattery.R
 import com.bodybattery.SharedState
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.button.MaterialButton
+import android.widget.Toast
 import com.google.android.material.slider.Slider
 import com.google.android.material.textfield.TextInputEditText
 
@@ -44,6 +46,7 @@ class SettingsActivity : AppCompatActivity() {
         configureProfile()
         configureAppearance()
         configureLanguage()
+        configureReset()
     }
 
     // ----------------------------------------------------------------- profile
@@ -198,6 +201,19 @@ class SettingsActivity : AppCompatActivity() {
                 // Recreates the activities with the new locale.
                 Preferences.applyLanguage(choice)
             }
+        }
+    }
+
+    /**
+     * Puts the gauge back to its starting value.
+     *
+     * A stuck state (a gauge at 0 % after a bogus night) must be recoverable
+     * without reinstalling the app.
+     */
+    private fun configureReset() {
+        findViewById<MaterialButton>(R.id.bouton_reinitialiser).setOnClickListener {
+            SharedState.resetGauge()
+            Toast.makeText(this, R.string.reset_gauge_done, Toast.LENGTH_SHORT).show()
         }
     }
 

@@ -247,21 +247,16 @@ class MainActivity : AppCompatActivity() {
             val message = SharedState.lastMessage.ifBlank {
                 if (recues == 0L) getString(R.string.no_packet_yet) else ""
             }
-            val address = SharedState.serverAddress
-            tvDiag.text = buildString {
-                append(getString(R.string.diagnostic_reception, recues, message))
-                if (address.isNotBlank()) {
-                    append("\n")
-                    append(getString(R.string.server_address, address))
-                }
-            }
+            tvDiag.text = getString(R.string.diagnostic_reception, recues, message)
         } else {
             tvDiag.text = ""
         }
 
         // --- link ---
+        // Bluetooth is the only transport now, so a recent reading means the
+        // Bluetooth socket is alive.
         val recent = state.dataAgeS in 0.0..120.0
-        tvLiaison.text = if (recent) getString(R.string.connection_wifi)
+        tvLiaison.text = if (recent) getString(R.string.connection_bluetooth)
         else getString(R.string.connection_none)
         statusDot.backgroundTintList = ContextCompat.getColorStateList(
             this,

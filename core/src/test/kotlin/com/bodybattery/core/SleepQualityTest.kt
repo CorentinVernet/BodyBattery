@@ -186,6 +186,55 @@ class QualiteSommeilTest {
     }
 
     @Test
+    fun `a watch left off the wrist does not count as a night`() {
+        // Reproduces the real failure: the watch sat on its charger for days, was
+        // taken for sleeping the whole time, and the screen ended up reporting
+        // 51 hours of sleep on a gauge stuck at 0 %.
+        val engine = BodyBatteryEngine()
+        var t = t0()
+        engine.add(Reading(t, heartRate = 70.0, activity = 0.2, watchWorn = true), t)
+        t += 60_000
+
+        // Three days "off the wrist": no movement, no heart rate.
+        repeat(3 * 24 * 60) {
+            engine.add(
+                Reading(t, heartRate = 0.0, activity = 0.0, watchWorn = false),
+                t,
+            )
+            t += 60_000
+        }
+        val state = engine.state(t)
+        assertTrue(
+            state.phase == Phase.AWAKE,
+            "a watch that is not worn must never count as sleeping",
+        )
+        assertTrue(
+            state.sleepHours < 1.0,
+            "no night should be recorded while off the wrist (got ${state.sleepHours} h)",
+        )
+    }
+
+    @Test
+    fun `a night never exceeds sixteen hours`() {
+        val engine = BodyBatteryEngine()
+        var t = t0()
+        engine.add(Reading(t, heartRate = 70.0, activity = 0.2), t)
+        t += 60_000
+
+        // Fifty hours of plausible sleep: still, low heart rate, watch worn.
+        repeat(50 * 60) {
+            engine.add(Reading(t, heartRate = 52.0, activity = 0.02), t)
+            t += 60_000
+        }
+        val state = engine.state(t)
+        assertTrue(
+            state.sleepHours <= BodyBatteryEngine.MAX_NIGHT_HOURS + 0.1,
+            "the night must be capped at ${BodyBatteryEngine.MAX_NIGHT_HOURS} h " +
+                "(got ${state.sleepHours})",
+        )
+    }
+
+    @Test
     fun `a restart in the middle of the night keeps the night counting`() {
         // Reproduces what happened for real: the phone service was killed during
         // the night, and the next morning the screen announced two hours of sleep
