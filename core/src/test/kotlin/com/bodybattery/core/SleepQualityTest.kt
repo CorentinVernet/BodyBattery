@@ -186,6 +186,36 @@ class QualiteSommeilTest {
     }
 
     @Test
+    fun `a silent watch does not keep a stale heart rate driving the strain`() {
+        // The journal showed "hr=0.0 worn=false strain=30.4" for hours: the last
+        // heart rate kept feeding the strain, draining 3.6 points an hour while
+        // nobody was even wearing the watch.
+        val engine = BodyBatteryEngine()
+        var t = t0()
+        // A real sample first, so there is something stale to hold on to.
+        engine.add(Reading(t, heartRate = 95.0, activity = 1.2), t)
+        t += 60_000
+
+        repeat(180) {
+            engine.add(
+                Reading(t, heartRate = 0.0, activity = 0.03, watchWorn = false),
+                t,
+            )
+            t += 60_000
+        }
+        val state = engine.state(t)
+        assertTrue(
+            state.strain < 12.0,
+            "with no heart rate and no movement the strain must fall back to the " +
+                "movement floor (got ${state.strain})",
+        )
+        assertTrue(
+            state.heartRate == 0.0,
+            "the stale heart rate must be dropped (got ${state.heartRate})",
+        )
+    }
+
+    @Test
     fun `a still watch reporting no heart rate does not start a night`() {
         // The journal showed a bogus "woke up after 0.5 h" while the watch was on
         // a table: it reported itself as worn, but with no heart rate at all.

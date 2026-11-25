@@ -28,3 +28,6 @@ Thumbs.db
 # Python cache
 __pycache__/
 *.pyc
+
+# Kotlin session data
+.kotlin/

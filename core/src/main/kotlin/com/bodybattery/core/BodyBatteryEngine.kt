@@ -122,7 +122,13 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
         measuredAtMs = reading.watchTimeMs
 
         applyReading(reading)
-        if (reading.heartRate > 20.0) lastHeartRateSeenMs = t
+        if (reading.heartRate > 20.0) {
+            lastHeartRateSeenMs = t
+        } else if (t - lastHeartRateSeenMs > HEART_RATE_STALE_MS) {
+            // Worn but silent for this long: the last value is no longer a
+            // description of the present, so it must stop driving the strain.
+            heartRate = 0.0
+        }
         updatePhase(t, reading)
         evaluateSleepQuality(t)
         computeFlows(t)
@@ -137,6 +143,12 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
         if (m.heartRate > 20.0) {
             heartRate = m.heartRate
             learnRestingHeartRate(m.heartRate)
+        } else if (!m.watchWorn) {
+            // No heart rate because the watch is not on the wrist. Keeping the
+            // last value was feeding a permanent cardiac strain: the journal
+            // showed "hr=0.0 worn=false strain=30.4" for hours, draining the
+            // gauge at 3.6 points an hour instead of about 0.2.
+            heartRate = 0.0
         }
         activity = m.activity
         if (m.rmssd > 0.0) {
@@ -528,6 +540,9 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
          * The watch samples the optical sensor during its bursts, so several
          * minutes can separate two values even when it is worn.
          */
+        /** After this long without a sample, the last heart rate stops counting. */
+        const val HEART_RATE_STALE_MS = 30 * 60_000L
+
         const val HEART_RATE_MEMORY_MS = 15 * 60_000L
 
         const val MAX_NIGHT_MIN = 16 * 60.0
