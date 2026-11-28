@@ -13,7 +13,6 @@ import androidx.health.services.client.data.Availability
 import androidx.health.services.client.data.DataPointContainer
 import androidx.health.services.client.data.DataType
 import androidx.health.services.client.data.DeltaDataType
-import androidx.health.services.client.data.IntervalDataPoint
 
 /**
  * Watch data sources, in a frugal version.
@@ -50,7 +49,6 @@ class Sensors(private val context: Context) {
     private val principal = android.os.Handler(android.os.Looper.getMainLooper())
 
     @Volatile var fcDisponible = false; private set
-    @Volatile var pasDisponible = false; private set
     @Volatile var mouvementDisponible = false; private set
 
     /**
@@ -63,7 +61,6 @@ class Sensors(private val context: Context) {
     @Volatile var disponibiliteFc: String = ""
 
     private var fcCallback: MeasureCallback? = null
-    private var pasCallback: MeasureCallback? = null
     private var accel: Sensor? = null
     private var accelListener: SensorEventListener? = null
 
@@ -94,9 +91,8 @@ class Sensors(private val context: Context) {
      * driven by the collection bursts instead, through [beginHeartRate] and
      * [endHeartRate], which brings the duty cycle down to a few percent.
      */
-    fun start(onFc: (Double) -> Unit, onPas: (Int) -> Unit) {
+    fun start(onFc: (Double) -> Unit) {
         fcHandler = onFc
-        demarrerPas(onPas)
         accel = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     }
 
@@ -167,41 +163,6 @@ class Sensors(private val context: Context) {
             measureClient.registerMeasureCallback(DataType.HEART_RATE_BPM, cb)
         } catch (e: Throwable) {
             Log.w(TAG, "HR registration failed: ${e.message}")
-        }
-    }
-
-    // --------------------------------------------------------------- Steps ---
-    private fun demarrerPas(onPas: (Int) -> Unit) {
-        val cb = object : MeasureCallback {
-            override fun onRegistered() {
-                pasDisponible = true
-            }
-
-            override fun onRegistrationFailed(throwable: Throwable) {
-                pasDisponible = false
-                Log.w(TAG, "steps refused: ${throwable.message}")
-            }
-
-            override fun onAvailabilityChanged(
-                dataType: DeltaDataType<*, *>,
-                availability: Availability,
-            ) = Unit
-
-            override fun onDataReceived(data: DataPointContainer) {
-                for (p: IntervalDataPoint<Long> in data.getData(DataType.STEPS)) {
-                    val n = p.value.toInt()
-                    if (n > 0) {
-                        pasDisponible = true
-                        onPas(n)
-                    }
-                }
-            }
-        }
-        pasCallback = cb
-        try {
-            measureClient.registerMeasureCallback(DataType.STEPS, cb)
-        } catch (e: Throwable) {
-            Log.w(TAG, "steps registration failed: ${e.message}")
         }
     }
 
@@ -277,12 +238,6 @@ class Sensors(private val context: Context) {
         try {
             fcCallback?.let {
                 measureClient.unregisterMeasureCallbackAsync(DataType.HEART_RATE_BPM, it)
-            }
-        } catch (_: Throwable) {
-        }
-        try {
-            pasCallback?.let {
-                measureClient.unregisterMeasureCallbackAsync(DataType.STEPS, it)
             }
         } catch (_: Throwable) {
         }

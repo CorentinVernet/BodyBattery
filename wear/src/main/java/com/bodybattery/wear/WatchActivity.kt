@@ -100,7 +100,6 @@ class WatchActivity : AppCompatActivity() {
     private fun demanderPermissions() {
         val voulues = mutableListOf(
             Manifest.permission.BODY_SENSORS,
-            Manifest.permission.ACTIVITY_RECOGNITION,
             // Wear OS 5 requires these dedicated Health Services permissions:
             // without them the heart rate is refused, even with BODY_SENSORS.
             "android.permission.health.READ_HEART_RATE",
@@ -198,7 +197,6 @@ class WatchActivity : AppCompatActivity() {
         val PERMISSIONS_ESSENTIELLES = listOf(
             Manifest.permission.BODY_SENSORS,
             "android.permission.health.READ_HEART_RATE",
-            Manifest.permission.ACTIVITY_RECOGNITION,
         )
     }
 }

@@ -46,7 +46,6 @@ class CollectionService : Service() {
     private var heartRateSum = 0.0
     private var heartRateCount = 0
     private var lastHeartRate = 0.0
-    private var windowSteps = 0
     private var currentActivity = -1.0
     private var lastBurstAtMs = 0L
 
@@ -87,7 +86,6 @@ class CollectionService : Service() {
                     lastHeartRate = heartRate
                 }
             },
-            onPas = { n -> synchronized(lock) { windowSteps += n } },
         )
 
         // One slow timer drives everything. The cadence adapts to whether the
@@ -167,7 +165,7 @@ class CollectionService : Service() {
         WatchState.montreNonPortee = !watchWornNow()
 
         val reading: Reading? = synchronized(lock) {
-            if (currentActivity < 0.0 && heartRateCount == 0 && windowSteps == 0) {
+            if (currentActivity < 0.0 && heartRateCount == 0) {
                 null
             } else {
                 val r = Reading(
@@ -183,13 +181,12 @@ class CollectionService : Service() {
                     },
                     rr = emptyList(),          // not exposed by Wear OS
                     activity = effectiveActivity(now),
-                    steps = windowSteps,
+                    steps = 0, // steps are not collected any more: field kept for the protocol
                     durationS = SEND_INTERVAL_S.toDouble(),
                     watchWorn = watchWornNow(),
                 )
                 heartRateSum = 0.0
                 heartRateCount = 0
-                windowSteps = 0
                 r
             }
         }
