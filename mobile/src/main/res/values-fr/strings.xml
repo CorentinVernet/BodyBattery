@@ -101,4 +101,10 @@
     <string name="journal_reset">Jauge remise à %1$d %%</string>
     <string name="journal_error">Problème : %1$s</string>
     <string name="journal_watchdog">Surveillance armée</string>
+    <string name="journal_service_start_refused">Démarrage en arrière-plan refusé par le système</string>
+
+    <!-- Reliability -->
+    <string name="reliability">Fiabilité</string>
+    <string name="battery_exemption">Autoriser l\'exécution en arrière-plan</string>
+    <string name="battery_exemption_desc">Android peut arrêter le service d\'arrière-plan pour économiser la batterie, et la liaison avec la montre devient alors silencieuse. Exempter Body Battery de l\'optimisation de batterie le maintient actif toute la nuit.</string>
 </resources>

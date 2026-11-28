@@ -147,7 +147,36 @@ class MainActivity : AppCompatActivity() {
         }
         if (aDemander.isNotEmpty()) {
             ActivityCompat.requestPermissions(this, aDemander.toTypedArray(), 1)
+        } else {
+            demanderExemption()
         }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        // The exemption is asked only after the Bluetooth and notification
+        // permissions have been answered, as the system prefers.
+        if (grantResults.isNotEmpty() &&
+            grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+        ) {
+            demanderExemption()
+        }
+    }
+
+    /**
+     * Asks once for the battery-optimisation exemption, without blocking the UI.
+     *
+     * The dialog is posted on the decor view so the first frame and the
+     * permission result are not delayed by it. Settings can always ask again.
+     */
+    private fun demanderExemption() {
+        if (prefs.exemptionAsked) return
+        prefs.exemptionAsked = true
+        window.decorView.post { KeepAliveReceiver.requestExemption(this) }
     }
 
     private fun afficher(state: BatteryState?) {

@@ -7,6 +7,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.core.widget.doAfterTextChanged
+import com.bodybattery.KeepAliveReceiver
 import com.bodybattery.Preferences
 import com.bodybattery.R
 import com.bodybattery.SharedState
@@ -48,6 +49,7 @@ class SettingsActivity : AppCompatActivity() {
         configureLanguage()
         configureReset()
         configureJournal()
+        configureReliability()
     }
 
     // ----------------------------------------------------------------- profile
@@ -219,6 +221,13 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.bouton_reinitialiser).setOnClickListener {
             SharedState.resetGauge()
             Toast.makeText(this, R.string.reset_gauge_done, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Lets the person ask again for the battery-optimisation exemption. */
+    private fun configureReliability() {
+        findViewById<MaterialButton>(R.id.bouton_exemption).setOnClickListener {
+            KeepAliveReceiver.requestExemption(this)
         }
     }
 

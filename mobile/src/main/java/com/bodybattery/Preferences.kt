@@ -59,6 +59,16 @@ class Preferences(context: Context) {
         get() = prefs.getBoolean(KEY_DETAILS, false)
         set(value) = prefs.edit { putBoolean(KEY_DETAILS, value) }
 
+    /**
+     * True once the battery-optimisation exemption has been requested on its own.
+     *
+     * The system dialog is only shown once at first launch; the Settings button
+     * can always ask again.
+     */
+    var exemptionAsked: Boolean
+        get() = prefs.getBoolean(KEY_EXEMPTION_ASKED, false)
+        set(value) = prefs.edit { putBoolean(KEY_EXEMPTION_ASKED, value) }
+
     // --------------------------------------------------------------- language
 
     /**
@@ -114,6 +124,7 @@ class Preferences(context: Context) {
         private const val KEY_MAX_HR = "max_hr"
         private const val KEY_THEME = "theme"
         private const val KEY_DETAILS = "details"
+        private const val KEY_EXEMPTION_ASKED = "exemption_asked"
         private const val KEY_LANGUAGE = "language"
 
         // Theme names written by builds that used French enum constants. Kept so

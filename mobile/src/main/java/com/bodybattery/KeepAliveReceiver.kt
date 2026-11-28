@@ -84,8 +84,14 @@ class KeepAliveReceiver : BroadcastReceiver() {
                 )
             } catch (e: Exception) {
                 // On Android 12+ a background start can be refused. The next
-                // tick, or opening the app, will start it.
+                // tick, or opening the app, will start it — but the person has
+                // to be able to see that it happened.
                 Log.w(TAG, "service start refused: ${e.message}")
+                Journal.initialise(context)
+                Journal.log(
+                    context.getString(R.string.journal_service_start_refused),
+                    "service start refused: ${e.javaClass.simpleName}: ${e.message}",
+                )
             }
         }
 

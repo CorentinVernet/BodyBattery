@@ -100,4 +100,10 @@
     <string name="journal_reset">Gauge reset to %1$d %%</string>
     <string name="journal_error">Problem: %1$s</string>
     <string name="journal_watchdog">Watchdog armed</string>
+    <string name="journal_service_start_refused">Background start refused by the system</string>
+
+    <!-- Reliability -->
+    <string name="reliability">Reliability</string>
+    <string name="battery_exemption">Allow background running</string>
+    <string name="battery_exemption_desc">Android may stop the background service to save power, and the watch link then goes silent. Exempting Body Battery from battery optimisation keeps it running overnight.</string>
 </resources>
