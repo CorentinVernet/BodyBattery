@@ -2,18 +2,20 @@ package com.bodybattery
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.util.Log
+import com.bodybattery.core.BluetoothLine
+import com.bodybattery.core.LineTooLongException
 import com.bodybattery.core.Protocol
 import com.bodybattery.core.Reading
-import com.bodybattery.core.readingFromJson
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.BufferedInputStream
 import java.io.OutputStreamWriter
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Bluetooth channel with the watch, independent of Play Services.
@@ -25,8 +27,12 @@ import java.util.UUID
  * watch is not on Wi-Fi.
  *
  * Protocol: one JSON reading per line from the watch, one JSON state per line
- * back. The socket stays open between exchanges, which costs almost nothing
+ * back. The socket is kept open between exchanges, which costs almost nothing
  * because Bluetooth is already up for the Wear connection.
+ *
+ * The session is defensive: only a bonded peer is accepted, a line is bounded
+ * before it is buffered, parsing is guarded against the two `Error`s a hostile
+ * payload can raise, and a silent session is closed after [IDLE_TIMEOUT_MS].
  */
 class BluetoothBridge(
     private val context: Context,
@@ -90,6 +96,17 @@ class BluetoothBridge(
                 ).also { serverSocket = it }
 
                 val socket = server.accept()
+                if (!isBonded(socket)) {
+                    // The service UUID is public: a paired device other than the
+                    // watch could otherwise inject readings.
+                    Log.w(TAG, "refused a session from a device that is not bonded")
+                    Journal.log(
+                        context.getString(R.string.journal_error, "not bonded"),
+                        "RFCOMM session refused: the peer is not bonded",
+                    )
+                    closeQuietly(socket)
+                    continue
+                }
                 connected = true
                 Log.i(TAG, "watch connected over Bluetooth")
                 Journal.log(
@@ -122,20 +139,48 @@ class BluetoothBridge(
         }
     }
 
-    /** Reads readings until the watch closes the connection. */
+    /**
+     * True only for a device that is bonded with this phone.
+     *
+     * A secure RFCOMM channel is encrypted, but it does not check *which* paired
+     * device is on the other end. The watch is always bonded, so anything else
+     * is refused before a single line is read. The address is never logged.
+     */
+    @SuppressLint("MissingPermission")
+    private fun isBonded(socket: BluetoothSocket): Boolean = try {
+        socket.remoteDevice?.bondState == BluetoothDevice.BOND_BONDED
+    } catch (_: SecurityException) {
+        false
+    } catch (_: Exception) {
+        false
+    }
+
+    /** Reads readings until the watch closes the connection or goes silent. */
     private fun serve(socket: BluetoothSocket) {
+        val lastLineAt = AtomicLong(System.currentTimeMillis())
+        val watchdog = idleWatchdog(socket, lastLineAt)
         try {
-            val reader = BufferedReader(InputStreamReader(socket.inputStream))
+            val input = BufferedInputStream(socket.inputStream)
             val writer = OutputStreamWriter(socket.outputStream)
             while (running) {
-                val line = reader.readLine() ?: break
+                val line = try {
+                    BluetoothLine.readBoundedLine(input)
+                } catch (e: LineTooLongException) {
+                    Log.w(TAG, "line longer than ${e.limit} bytes, closing the session")
+                    Journal.log(
+                        context.getString(R.string.journal_error, "line too long"),
+                        "RFCOMM line longer than ${e.limit} bytes, session closed",
+                    )
+                    return
+                } ?: break
+                lastLineAt.set(System.currentTimeMillis())
                 if (line.isBlank()) continue
                 if (line == Protocol.END_OF_BATCH) {
                     writer.write(stateJson() + "\n")
                     writer.flush()
                     continue
                 }
-                val reading = readingFromJson(line)
+                val reading = BluetoothLine.parseReadingLine(line)
                 if (reading == null) {
                     Log.w(TAG, "unreadable Bluetooth payload")
                     writer.write("""{"error":"unreadable"}""" + "\n")
@@ -147,26 +192,64 @@ class BluetoothBridge(
                 if (readingCount % 10 == 1) {
                     Log.i(TAG, "reading # received over Bluetooth")
                 }
-                // Each reading is acknowledged with the current state, the same
-                // contract as the HTTP channel.
+                // Each reading is acknowledged with the current state.
                 writer.write(stateJson() + "\n")
                 writer.flush()
             }
         } catch (e: Exception) {
             Log.w(TAG, "Bluetooth session ended: ${e.message}")
         } finally {
+            watchdog.interrupt()
             // Only the client socket is closed here. The listening socket must
             // stay open: closing it after every session made the watch's next
             // connection fail with "socket might closed or timeout", which is
             // exactly why the phone looked dead for a whole night.
+            closeQuietly(socket)
+        }
+    }
+
+    /**
+     * Closes a session that has gone silent.
+     *
+     * A Bluetooth socket has no read timeout: without this, a peer that keeps
+     * the socket open but sends nothing blocks the accept loop for ever, and
+     * the real watch can never reconnect. Closing the socket unblocks the read,
+     * which lets [acceptLoop] take the next connection.
+     */
+    private fun idleWatchdog(socket: BluetoothSocket, lastLineAt: AtomicLong): Thread =
+        Thread {
             try {
-                socket.close()
-            } catch (_: Exception) {
+                while (running) {
+                    Thread.sleep(WATCHDOG_TICK_MS)
+                    if (System.currentTimeMillis() - lastLineAt.get() > IDLE_TIMEOUT_MS) {
+                        Log.i(TAG, "closing an idle session")
+                        closeQuietly(socket)
+                        return@Thread
+                    }
+                }
+            } catch (_: InterruptedException) {
+                // The session ended on its own: nothing to close.
             }
+        }.apply {
+            name = "bluetooth-idle-watchdog"
+            isDaemon = true
+            start()
+        }
+
+    private fun closeQuietly(socket: BluetoothSocket) {
+        try {
+            socket.close()
+        } catch (_: Exception) {
         }
     }
 
     private companion object {
         const val TAG = "BluetoothBridge"
+
+        /** How often the idle watchdog inspects the session. */
+        const val WATCHDOG_TICK_MS = 60_000L
+
+        /** A session without a complete line for this long is closed. */
+        const val IDLE_TIMEOUT_MS = 90 * 60_000L
     }
 }
