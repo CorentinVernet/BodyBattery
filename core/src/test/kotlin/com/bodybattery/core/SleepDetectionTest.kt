@@ -1,5 +1,6 @@
 package com.bodybattery.core
 
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -8,19 +9,18 @@ import kotlin.test.assertTrue
  * Reproduces what the phone's own journal showed over five nights.
  *
  * The journal is the ground truth here: it recorded a sleeping heart rate of
- * 57-70 bpm, a single off-wrist reading at 03:54, nights detected for only an
- * hour, and — worst of all — readings nine minutes apart while the watch
- * dozed. Every one of those properties is encoded below, so the gauge can no
- * longer silently stop recharging.
+ * 57-70 bpm, a single off-wrist reading in the middle of the night, nights
+ * detected for only an hour, and — worst of all — readings nine minutes apart
+ * while the watch dozed. Every one of those properties is encoded below, so the
+ * gauge can no longer silently stop recharging.
  */
 class DetectionSommeilTest {
 
-    private fun t0(): Long {
-        val c = java.util.Calendar.getInstance()
-        c.set(2026, java.util.Calendar.MARCH, 1, 23, 0, 0)
-        c.set(java.util.Calendar.MILLISECOND, 0)
-        return c.timeInMillis
-    }
+    /**
+     * Arbitrary synthetic clock. Only the deltas between readings matter, so
+     * this test never carries a real date or a clock hour.
+     */
+    private fun t0(): Long = SYNTHETIC_BASE_MS
 
     /**
      * A realistic night.
@@ -37,7 +37,7 @@ class DetectionSommeilTest {
         val engine = BodyBatteryEngine()
         var t = t0()
 
-        // Evening reading: awake, moving.
+        // Awake reading before the night: moving.
         engine.add(Reading(t, heartRate = 72.0, activity = 0.3), t)
         engine.restore(niveauDepart, t)
         t += (pasMin * 60_000).toLong()
@@ -79,9 +79,9 @@ class DetectionSommeilTest {
 
     @Test
     fun `one off-wrist reading does not cut the night short`() {
-        // The journal shows « Réveil après 1,0 h » at 03:54 because a single
-        // reading reported OFF_BODY while the heart rate was 62 bpm — a worn
-        // watch, in other words.
+        // The journal shows « Réveil après 1,0 h » because a single reading
+        // reported OFF_BODY while the heart rate was 62 bpm — a worn watch, in
+        // other words.
         val (engine, t) = nuit(hUneOffWrist = 180)
         val state = engine.state(t)
         assertEquals(Phase.ASLEEP, state.phase, "one off-wrist reading is not a waking")
@@ -180,24 +180,26 @@ class DetectionSommeilTest {
     }
 
     /**
-     * The **real** night of 26-27 November, as the phone's journal recorded it.
+     * A **real** night as the phone's journal recorded it, expressed only as
+     * offsets: `minutesSinceFirstReading;heartRate;activity;worn`.
      *
-     * `offsetMinutes;heartRate;activity;worn`. This is the sequence that the app
-     * got wrong: a sleeping heart rate of 58-72 bpm, a turn-over every twenty to
-     * thirty minutes, one off-wrist reading at 03:54, and the night reported as
-     * barely an hour.
+     * This is the sequence that the app got wrong: a sleeping heart rate of
+     * 58-72 bpm, a turn-over every twenty to thirty minutes, one off-wrist
+     * reading in the middle of the night, and the night reported as barely an
+     * hour. No date and no clock hour is involved: only relative durations.
      */
     @Test
     fun `the real journal night opens and lasts`() {
         val engine = BodyBatteryEngine()
-        val start = t0() // 23:00, when the journal's first reading was recorded
+        val start = t0()
         var levelSet = false
-        var evening: BatteryState? = null
-        var awakeAtEnd: BatteryState? = null
+        var lastQuiet: BatteryState? = null
+        var afterMovement: BatteryState? = null
 
-        for (token in NUIT_26_27.trim().split(Regex("\\s+"))) {
+        for (token in RECORDED_NIGHT.trim().split(Regex("\\s+"))) {
             val (off, hr, act, worn) = token.split(";")
-            val ms = start + (off.toDouble() * 60_000).toLong()
+            val offsetMin = off.toDouble()
+            val ms = start + (offsetMin * 60_000).toLong()
             engine.add(
                 Reading(
                     watchTimeMs = ms,
@@ -211,35 +213,45 @@ class DetectionSommeilTest {
                 engine.restore(40.0, ms)
                 levelSet = true
             }
-            // 06:30, still in bed, just before getting up.
-            if (off == "449.5") evening = engine.state(ms)
-            if (off == "459.9") awakeAtEnd = engine.state(ms)
+            // The last quiet reading, just before the strong movement at the end.
+            if (abs(offsetMin - LAST_QUIET_MIN) < EPSILON_MIN) lastQuiet = engine.state(ms)
+            if (abs(offsetMin - LAST_READING_MIN) < EPSILON_MIN) afterMovement = engine.state(ms)
         }
 
-        val night = requireNotNull(evening)
+        val night = requireNotNull(lastQuiet)
         assertEquals(
             Phase.ASLEEP,
             night.phase,
-            "the real night must be detected as sleep",
+            "the last quiet reading of the recording must be sleep",
         )
         assertTrue(
-            night.sleepHours > 6.0,
-            "the night must last about seven hours (got ${night.sleepHours} h)",
+            night.sleepHours in 6.0..8.0,
+            "the recorded night must last between six and eight hours " +
+                "(got ${night.sleepHours} h)",
         )
         assertTrue(
             night.level > 55.0,
             "the night must have recharged the gauge (level=${night.level})",
         )
-        val waking = requireNotNull(awakeAtEnd)
+        val waking = requireNotNull(afterMovement)
         assertEquals(
             Phase.AWAKE,
             waking.phase,
-            "getting up at 06:35 must be detected as a waking",
+            "the strong movement ${"%.1f".format(LAST_READING_MIN - LAST_QUIET_MIN)} " +
+                "minutes after the last quiet reading must be a waking",
         )
     }
 
     private companion object {
-        val NUIT_26_27 = """
+        /** Any positive instant works: only the deltas are asserted on. */
+        const val SYNTHETIC_BASE_MS = 1_000_000_000_000L
+
+        /** Offsets, in minutes from the first reading of the recording. */
+        const val LAST_QUIET_MIN = 449.5
+        const val LAST_READING_MIN = 459.9
+        const val EPSILON_MIN = 1e-6
+
+        val RECORDED_NIGHT = """
             0.0;83.9;0.610;1 11.2;88.0;0.610;1 11.3;88.0;0.050;1 31.1;88.0;0.050;1
             31.1;75.3;0.877;1 54.9;73.5;0.039;1 77.8;74.0;0.548;1 100.1;69.6;0.432;1
             130.5;71.8;0.037;1 159.7;70.3;0.581;1 161.7;72.0;0.576;1 176.7;63.8;0.052;1
