@@ -132,7 +132,7 @@ class BluetoothChannel(private val context: Context) {
             if (tryConnect(device, bt)) {
                 lastGoodAddress = device.address
                 noteSuccess()
-                Log.i(TAG, "connected over Bluetooth to ${device.name ?: device.address}")
+                Log.i(TAG, "connected over Bluetooth")
                 return true
             }
         }
@@ -182,7 +182,7 @@ class BluetoothChannel(private val context: Context) {
             worker.join(CONNECT_TIMEOUT_MS)
 
             if (worker.isAlive) {
-                Log.i(TAG, "connect to ${device.address} timed out, giving up")
+                Log.i(TAG, "connect timed out, giving up")
                 try {
                     created.close()
                 } catch (_: Exception) {
@@ -196,7 +196,7 @@ class BluetoothChannel(private val context: Context) {
             writer = OutputStreamWriter(created.outputStream)
             true
         } catch (e: Exception) {
-            Log.d(TAG, "no Bluetooth channel on ${device.address}: ${e.message}")
+            Log.d(TAG, "no Bluetooth channel: ${e.message}")
             try {
                 candidate?.close()
             } catch (_: Exception) {
