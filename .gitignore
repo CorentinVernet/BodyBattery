@@ -31,3 +31,26 @@ __pycache__/
 
 # Kotlin session data
 .kotlin/
+
+# Secrets and local configuration — NEVER commit these.
+# An API key, token, password or private key that must stay personal belongs in
+# one of these files, never in a tracked file or a commit message. See AGENTS.md.
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+*.pem
+*.p12
+*.key
+keystore.properties
+secrets.properties
+google-services.json
+service-account*.json
+
+# Local instruction overlays (machine-specific, may hold personal paths/context)
+AGENTS.local.md
+CLAUDE.local.md
+
+# Harness session data (rollback logs, local state) — never part of the project
+.dsh/
