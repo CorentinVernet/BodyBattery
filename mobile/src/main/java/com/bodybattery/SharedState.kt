@@ -51,15 +51,6 @@ object SharedState {
     var lastMessage: String = ""
         private set
 
-    /**
-     * Address of the phone's local server ("ip:port").
-     *
-     * Displayed on screen for diagnostics: it is the address the watch targets
-     * when automatic discovery is unavailable.
-     */
-    @Volatile
-    var serverAddress: String = ""
-
     private val listeners = mutableListOf<(BatteryState?) -> Unit>()
     private var stateFile: File? = null
 

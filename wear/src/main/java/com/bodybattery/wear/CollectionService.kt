@@ -242,7 +242,6 @@ class CollectionService : Service() {
             acknowledged += sent
             WatchState.majEnvoi(packetsSent)
             WatchState.updateAcknowledged(acknowledged)
-            WatchState.dernierCanal = "Bluetooth"
             WatchState.lastMessage = "$sent received over Bluetooth"
             Log.i(TAG, "sent $sent reading(s) over Bluetooth")
         } else {

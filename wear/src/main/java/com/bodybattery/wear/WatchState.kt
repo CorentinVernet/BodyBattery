@@ -39,14 +39,10 @@ object WatchState {
     @Volatile
     var collecteEnCours: Boolean = false
 
-    /** Readings sent over the Data Layer (Bluetooth) when Wi-Fi is unavailable. */
+    /** Readings kept on disk because the phone was unreachable. */
     @Volatile
     var nbHorsLigne: Long = 0L
         private set
-
-    /** Last send channel used: "Wi-Fi", "Bluetooth" or empty. */
-    @Volatile
-    var dernierCanal: String = ""
 
     /**
      * True when Health Services reports that the watch is not worn.

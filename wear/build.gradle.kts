@@ -54,7 +54,4 @@ dependencies {
     // Health Services returns ListenableFuture (Guava): without this
     // dependency even the method signatures are inaccessible.
     implementation("com.google.guava:guava:32.0.1-android")
-
-    // Data Layer: sending readings to the phone
-    implementation("com.google.android.gms:play-services-wearable:20.0.1")
 }

@@ -158,7 +158,7 @@ class WatchActivity : AppCompatActivity() {
             lines += getString(R.string.sent_and_received, sent, received)
             if (WatchState.montreNonPortee) {
                 lines += getString(R.string.watch_not_worn)
-            } else if (diagnostic.isNotBlank() && !diagnostic.contains("received over Wi-Fi")) {
+            } else if (diagnostic.isNotBlank()) {
                 lines += diagnostic
             }
         }
