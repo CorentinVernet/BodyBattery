@@ -19,6 +19,11 @@ import java.util.Locale
  *  - a **raw** view, with the technical detail (channel, values, decisions),
  *    meant to be copied out and shared when something goes wrong.
  *
+ * The file is rewritten atomically (temporary file, then rename) from the
+ * in-memory ring on every change: a crash can then never leave a torn JSON line,
+ * and the file always matches what the screen shows. The ring is bounded, so the
+ * rewrite stays small.
+ *
  * Nothing is uploaded anywhere: the file stays on the phone until it is shared.
  */
 object Journal {
@@ -27,7 +32,9 @@ object Journal {
     data class Entry(val tMs: Long, val plain: String, val raw: String)
 
     private const val MAX_ENTRIES = 600
-    private const val MAX_FILE_BYTES = 512 * 1024
+
+    /** Guards the ring and the file, so a reader never sees a half-written set. */
+    private val lock = Any()
 
     private val entries = ArrayDeque<Entry>()
     private var file: File? = null
@@ -64,13 +71,12 @@ object Journal {
     }
 
     private fun append(plain: String, raw: String) {
-        val now = System.currentTimeMillis()
-        val entry = Entry(now, plain, raw)
-        synchronized(entries) {
+        val entry = Entry(System.currentTimeMillis(), plain, raw)
+        synchronized(lock) {
             entries.addLast(entry)
             while (entries.size > MAX_ENTRIES) entries.removeFirst()
+            persistLocked()
         }
-        persist(entry)
         Log.i("Journal", entry.raw)
     }
 
@@ -92,16 +98,48 @@ object Journal {
     }
 
     fun clear() {
-        synchronized(entries) { entries.clear() }
-        try {
-            file?.writeText("")
-        } catch (_: Exception) {
+        synchronized(lock) {
+            entries.clear()
+            persistLocked()
         }
     }
 
-    fun size(): Int = synchronized(entries) { entries.size }
+    fun size(): Int = synchronized(lock) { entries.size }
 
-    private fun snapshot(): List<Entry> = synchronized(entries) { entries.toList() }
+    private fun snapshot(): List<Entry> = synchronized(lock) { entries.toList() }
+
+    /** Must be called with [lock] held. */
+    private fun persistLocked() {
+        val target = file ?: return
+        try {
+            val content = buildString {
+                for (entry in entries) {
+                    append(
+                        JSONObject()
+                            .put("t", entry.tMs)
+                            .put("p", entry.plain)
+                            .put("r", entry.raw)
+                            .toString(),
+                    )
+                    append('\n')
+                }
+            }
+            writeAtomically(target, content)
+        } catch (e: Exception) {
+            Log.w("Journal", "could not write the journal: ${e.message}")
+        }
+    }
+
+    /** Writes through a sibling temporary file, then renames it over [target]. */
+    private fun writeAtomically(target: File, content: String) {
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        tmp.writeText(content)
+        if (!tmp.renameTo(target)) {
+            // Some storages refuse to rename over an existing file.
+            target.writeText(content)
+            tmp.delete()
+        }
+    }
 
     @Synchronized
     private fun load() {
@@ -110,8 +148,13 @@ object Journal {
         try {
             f.readLines().forEach { line ->
                 if (line.isBlank()) return@forEach
-                val o = JSONObject(line)
-                synchronized(entries) {
+                // A torn line written by an older version must not drop the rest.
+                val o = try {
+                    JSONObject(line)
+                } catch (_: Exception) {
+                    return@forEach
+                }
+                synchronized(lock) {
                     entries.addLast(
                         Entry(
                             tMs = o.optLong("t", 0L),
@@ -121,30 +164,11 @@ object Journal {
                     )
                 }
             }
-            synchronized(entries) {
+            synchronized(lock) {
                 while (entries.size > MAX_ENTRIES) entries.removeFirst()
             }
         } catch (e: Exception) {
             Log.w("Journal", "could not read the journal: ${e.message}")
-        }
-    }
-
-    @Synchronized
-    private fun persist(entry: Entry) {
-        val f = file ?: return
-        try {
-            if (f.exists() && f.length() > MAX_FILE_BYTES) {
-                // Keep the tail rather than growing forever.
-                val tail = f.readLines().takeLast(MAX_ENTRIES / 2)
-                f.writeText(tail.joinToString("\n") + "\n")
-            }
-            val o = JSONObject()
-                .put("t", entry.tMs)
-                .put("p", entry.plain)
-                .put("r", entry.raw)
-            f.appendText(o.toString() + "\n")
-        } catch (e: Exception) {
-            Log.w("Journal", "could not write the journal: ${e.message}")
         }
     }
 }

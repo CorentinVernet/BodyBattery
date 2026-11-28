@@ -61,6 +61,9 @@ class CollectionService : Service() {
     /** Throttles the on-disk copy of the pending queue. */
     private var lastSaveMs = 0L
 
+    /** Serialises the queue file: one writer at a time, atomically replaced. */
+    private val saveLock = Any()
+
     /** Readings waiting for a link, persisted so a restart loses nothing. */
     private val pendingFile: File by lazy { File(filesDir, "pending_readings.jsonl") }
 
@@ -281,11 +284,24 @@ class CollectionService : Service() {
         val now = System.currentTimeMillis()
         if (!force && now - lastSaveMs < SAVE_INTERVAL_MS) return
         lastSaveMs = now
-        try {
-            val snapshot = synchronized(queue) { queue.toList() }
-            pendingFile.writeText(snapshot.joinToString("\n") { it.toJson(0L) })
-        } catch (e: Exception) {
-            Log.w(TAG, "could not persist the queue: ${e.message}")
+        synchronized(saveLock) {
+            try {
+                val snapshot = synchronized(queue) { queue.toList() }
+                writeAtomically(pendingFile, snapshot.joinToString("\n") { it.toJson(0L) })
+            } catch (e: Exception) {
+                Log.w(TAG, "could not persist the queue: ${e.message}")
+            }
+        }
+    }
+
+    /** Writes through a sibling temporary file, then renames it over [target]. */
+    private fun writeAtomically(target: File, content: String) {
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        tmp.writeText(content)
+        if (!tmp.renameTo(target)) {
+            // Some storages refuse to rename over an existing file.
+            target.writeText(content)
+            tmp.delete()
         }
     }
 

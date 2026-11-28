@@ -54,6 +54,9 @@ object SharedState {
     private val listeners = mutableListOf<(BatteryState?) -> Unit>()
     private var stateFile: File? = null
 
+    /** Serialises the state file: one writer at a time, atomically replaced. */
+    private val saveLock = Any()
+
     fun initialise(context: Context) {
         if (stateFile != null) return
         val prefs = Preferences(context)
@@ -132,27 +135,45 @@ object SharedState {
     }
 
     private fun save() {
-        val queue = stateFile ?: return
-        try {
-            val current = state ?: return
-            val json = JSONObject()
-            json.put("level", current.level)
-            json.put("t", current.updatedAtMs)
-            json.put("hr", current.heartRate)
-            json.put("strain", current.strain)
-            val sleep = engine.sleepSnapshot()
-            json.put("asleep", sleep.asleep)
-            json.put("sleepStart", sleep.startMs)
-            json.put("sleepQuality", sleep.currentQuality)
-            json.put("lastQuality", sleep.lastQuality)
-            json.put("lastHours", sleep.lastHours)
-            val history = JSONArray()
-            engine.history().takeLast(2000).forEach {
-                history.put(JSONArray().put(it.tMs).put(it.level))
+        val target = stateFile ?: return
+        val current = state ?: return
+        synchronized(saveLock) {
+            try {
+                val json = JSONObject()
+                json.put("level", current.level)
+                json.put("t", current.updatedAtMs)
+                json.put("hr", current.heartRate)
+                json.put("strain", current.strain)
+                val sleep = engine.sleepSnapshot()
+                json.put("asleep", sleep.asleep)
+                json.put("sleepStart", sleep.startMs)
+                json.put("sleepQuality", sleep.currentQuality)
+                json.put("lastQuality", sleep.lastQuality)
+                json.put("lastHours", sleep.lastHours)
+                val history = JSONArray()
+                engine.history().takeLast(2000).forEach {
+                    history.put(JSONArray().put(it.tMs).put(it.level))
+                }
+                json.put("hist", history)
+                writeAtomically(target, json.toString())
+            } catch (_: Exception) {
             }
-            json.put("hist", history)
-            queue.writeText(json.toString())
-        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Writes through a sibling temporary file, then renames it over [target].
+     *
+     * The rename is atomic on the app's private storage, so a process killed
+     * mid-write leaves the previous state intact instead of a truncated JSON.
+     */
+    private fun writeAtomically(target: File, content: String) {
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        tmp.writeText(content)
+        if (!tmp.renameTo(target)) {
+            // Some storages refuse to rename over an existing file.
+            target.writeText(content)
+            tmp.delete()
         }
     }
 

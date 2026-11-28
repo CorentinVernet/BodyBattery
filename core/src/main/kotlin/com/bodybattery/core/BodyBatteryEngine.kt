@@ -107,6 +107,7 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
     private val tracker = History(24 * 60 * 60 * 1000L)
 
     /** Applies new settings without losing the gauge state. */
+    @Synchronized
     fun updateSettings(nouveaux: Settings) {
         settings = nouveaux
     }
@@ -116,6 +117,7 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
      * the time base so that the watch clock drift does not skew the
      * integration.
      */
+    @Synchronized
     fun add(reading: Reading, tMaintenantMs: Long): BatteryState {
         val t = if (tMaintenantMs > 0) tMaintenantMs else System.currentTimeMillis()
 
@@ -505,6 +507,7 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
     }
 
     /** Sleep snapshot, exposed for the UI and the tests. */
+    @Synchronized
     fun sleepSummary(): SleepSummary = SleepSummary(
         asleep = asleep,
         startMs = sleepStartMs,
@@ -515,6 +518,7 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
     )
 
     /** Frozen state, with no new reading: the age of the data is computed. */
+    @Synchronized
     fun state(tMaintenantMs: Long = System.currentTimeMillis()): BatteryState {
         // -1 = no data received since start-up. Above all we do not use a very
         // large value: converted to Int for display, it overflows and produces
@@ -544,6 +548,7 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
         )
     }
 
+    @Synchronized
     fun history(): List<HistoryPoint> = tracker.items()
 
     /**
@@ -553,6 +558,7 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
      * screen then reported a duration counted from the restart, which is how a
      * full night ended up displayed as two hours.
      */
+    @Synchronized
     fun sleepSnapshot(): SleepSnapshot = SleepSnapshot(
         asleep = asleep,
         startMs = sleepStartMs,
@@ -562,6 +568,7 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
     )
 
     /** Restores the sleep tracking state saved by [sleepSnapshot]. */
+    @Synchronized
     fun restoreSleep(snapshot: SleepSnapshot) {
         asleep = snapshot.asleep
         sleepStartMs = snapshot.startMs
@@ -579,6 +586,7 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
     }
 
     /** Restarts from a known state (restore after the phone reboots). */
+    @Synchronized
     fun restore(
         restoredLevel: Double,
         tMs: Long,
