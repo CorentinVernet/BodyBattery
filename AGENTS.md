@@ -266,5 +266,9 @@ personal data).
 - Done: Bluetooth-only transport; sleep detection with accumulated calm, relative
   heart-rate limit and clear-signal waking; integration cap raised to 30 min;
   watch battery fixes (bursts, bounded `connect()`, throttled writes); journal;
-  AMOLED theme; English and French strings.
+  AMOLED theme; English and French strings; manifests reduced to the permissions
+  the code uses (no INTERNET, no wake lock, no BLE advertising or scanning);
+  dead HTTP/DNS-SD/Data Layer code removed; Bluetooth bridge hardened (bonded
+  peer only, bounded lines, clamped values, idle-session watchdog) with its
+  framing in core; runtime data and private notes ignored.
 - In progress / next: nothing recorded yet.

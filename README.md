@@ -410,6 +410,7 @@ calibration at all.
 - **Everything stays on the two devices.** The only link is the Bluetooth socket
   between the watch and the phone. The app does not use the network, and it has
   no account and no analytics or tracking.
+- The app declares no INTERNET permission.
 - The phone stores its state, its preferences and a journal in the app's private
   storage. The journal contains heart-rate and activity readings: it leaves the
   phone only if you share it yourself from the journal screen.
