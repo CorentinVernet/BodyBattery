@@ -17,8 +17,8 @@ import androidx.health.services.client.data.DeltaDataType
 /**
  * Watch data sources, in a frugal version.
  *
- * Written and tested on a Galaxy Watch 7 running Wear OS 5, but nothing here is
- * specific to that model: Health Services and the accelerometer are standard.
+ * Written and tested on a Wear OS 5 watch, but nothing here is specific to a
+ * model: Health Services and the accelerometer are standard.
  *
  * What Wear OS actually exposes (verified in the sources of
  * `health-services-client` 1.1.0):

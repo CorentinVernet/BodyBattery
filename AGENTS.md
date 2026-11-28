@@ -65,7 +65,7 @@ dates or clock times), as `SleepDetectionTest` does.
 ## 4. Run and deploy
 
 ```sh
-adb devices -l                     # phone SM-S928B, watch SM-L300 in this setup
+adb devices -l                     # shows <PHONE> and <WATCH>
 adb -s <PHONE> install -r mobile/build/outputs/apk/debug/mobile-debug.apk
 adb -s <WATCH> install -r wear/build/outputs/apk/debug/wear-debug.apk
 ```
