@@ -70,6 +70,17 @@ class Sensors(private val context: Context) {
     /** Consumer for heart-rate samples, kept so sampling can be turned on and off. */
     private var fcHandler: ((Double) -> Unit)? = null
 
+    /**
+     * Last moment a **plausible** heart-rate sample was received.
+     *
+     * A sample can only be measured on the wrist, so this is the ground truth for
+     * "the watch is worn". The Health Services availability flag must not be
+     * trusted on its own: it reports `UNAVAILABLE_DEVICE_OFF_BODY` for a moment
+     * while the optical sensor acquires a signal, which is how the phone journal
+     * saw a worn watch (heart rate 62 bpm) as "not worn".
+     */
+    @Volatile private var derniereFcMs = 0L
+
     /** Accumulators for the burst under way. */
     private var somme = 0.0
     private var sommeCarres = 0.0
@@ -107,6 +118,18 @@ class Sensors(private val context: Context) {
         }
     }
 
+    /**
+     * True when a plausible heart-rate sample arrived within [fenetreMs].
+     *
+     * The default window covers one collection burst plus margin: the watch
+     * samples the optical sensor every few minutes, so an older value says
+     * nothing about the present.
+     */
+    fun heartRateRecent(fenetreMs: Long = FC_MEMORY_MS): Boolean {
+        val t = derniereFcMs
+        return t > 0L && System.currentTimeMillis() - t <= fenetreMs
+    }
+
     // ----------------------------------------------------------------- HR ----
     private fun demarrerFc(onFc: (Double) -> Unit) {
         val cb = object : MeasureCallback {
@@ -133,6 +156,7 @@ class Sensors(private val context: Context) {
                     val v = p.value
                     if (v > 20.0 && v < 220.0) {
                         fcDisponible = true
+                        derniereFcMs = System.currentTimeMillis()
                         onFc(v)
                     }
                 }
@@ -196,7 +220,14 @@ class Sensors(private val context: Context) {
             return
         }
         // A burst that is already running is ignored: no stacking of sensors.
-        if (accelListener != null) return
+        // The caller must still receive an answer, because its callback is what
+        // switches the optical sensor off again — returning silently here used to
+        // leave heart-rate sampling on indefinitely, all night.
+        if (accelListener != null) {
+            Log.w(TAG, "burst already running, ignored")
+            onFin(-1.0)
+            return
+        }
 
         somme = 0.0
         sommeCarres = 0.0
@@ -274,5 +305,8 @@ class Sensors(private val context: Context) {
 
     companion object {
         private const val TAG = "Sensors"
+
+        /** How long a heart-rate sample keeps describing the present. */
+        const val FC_MEMORY_MS = 5 * 60_000L
     }
 }

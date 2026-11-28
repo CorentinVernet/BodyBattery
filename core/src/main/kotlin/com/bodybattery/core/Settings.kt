@@ -79,13 +79,72 @@ data class Settings(
     val nightHrvBonus: Double = 0.35,
 
     /**
-     * Sleep detection. The thresholds must stay **below** the movement of an
-     * awake seated person (~0.1-0.4 m/s²), otherwise a desk day would be taken
-     * for sleep — the mistake not to repeat.
+     * Sleep detection.
+     *
+     * [stillActivityThreshold] separates a body at rest from one that moves. It
+     * must stay **below** the movement of an awake seated person (~0.1-0.4
+     * m/s²), otherwise a desk day would be taken for sleep — the mistake not to
+     * repeat.
+     *
+     * Stillness is **accumulated** rather than required without interruption: a
+     * real sleeper turns over every twenty minutes, and a strict "no movement"
+     * rule is exactly why a whole night never opened in the journal.
      */
-    val sleepActivityThreshold: Double = 0.12,
+    val stillActivityThreshold: Double = 0.10,
     val minSleepDurationMin: Double = 30.0,
-    val sleepHeartRateThreshold: Double = 62.0,
+
+    /**
+     * Activity that unambiguously means awake (walking, standing up), in m/s².
+     * Well above a turn-over (0.2-0.9), well below a walk (1.5-4).
+     */
+    val wakeActivityThreshold: Double = 1.5,
+
+    /**
+     * Consecutive moving readings that mean a real waking.
+     *
+     * Isolated movements are turn-overs; three readings in a row are someone
+     * who got up. The streak is broken by a still reading or by a gap longer
+     * than [movementStreakWindowMin], so two movements twenty minutes apart are
+     * not mistaken for sustained activity.
+     */
+    val wakeMovementReadings: Int = 3,
+    val movementStreakWindowMin: Double = 10.0,
+
+    /**
+     * How far **above the learned resting heart rate** the heart must be for the
+     * body to count as awake, in bpm.
+     *
+     * This is deliberately a margin, not an absolute value. A sleeping adult's
+     * heart rate is routinely 55-70 bpm: an absolute threshold around 62 treated
+     * a normal night as "activity", so the night never opened (or was woken by a
+     * single sample) and the gauge never recharged. Resting rate is learned as
+     * the physiological minimum, so resting + margin sits above sleep and below
+     * a real waking.
+     */
+    val sleepHeartRateMargin: Double = 22.0,
+
+    /** How long the heart must stay above the limit to count as a waking. */
+    val wakeHeartRateSustainMin: Double = 3.0,
+
+    /**
+     * Consecutive readings without skin contact before a night is closed.
+     *
+     * The watch's availability flag flaps: it briefly reports OFF_BODY while the
+     * optical sensor acquires a signal. Closing the night on the first such
+     * reading is how a whole night was cut short at 03:54.
+     */
+    val offWristGraceReadings: Int = 3,
+
+    /**
+     * Longest gap between two readings that is still integrated as lived time.
+     *
+     * The watch dozes: at night its readings can be half an hour apart. Capping
+     * the gap at two minutes — as the engine used to — threw away most of the
+     * night and left the gauge unable to recharge even when sleep was detected.
+     * The cap stays bounded so that a phone killed for hours cannot empty it:
+     * at the highest drain that is about six points, not a collapse.
+     */
+    val maxIntegrationGapMin: Double = 30.0,
 
     /** With no data for this long (minutes), the state is reported as stale. */
     val staleDataMinutes: Double = 5.0,

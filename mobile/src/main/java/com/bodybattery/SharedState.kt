@@ -99,7 +99,7 @@ object SharedState {
         notifyListeners()
         Journal.log(
             "Gauge reset",
-            "resetGauge: level=${'$'}{engine.state(now).level} at=${'$'}now",
+            "resetGauge: level=${engine.state(now).level} at=$now",
         )
     }
 

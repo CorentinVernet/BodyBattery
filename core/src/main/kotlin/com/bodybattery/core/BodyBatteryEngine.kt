@@ -39,10 +39,28 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
 
     private var asleep = false
     private var sleepStartMs = 0L
-    private var lastMovementMs = 0L
+
+    /**
+     * Minutes of genuinely calm time accumulated since the last clear waking.
+     *
+     * Accumulating instead of requiring an uninterrupted block is what lets a
+     * normal night open: the journal shows the watch moving every twenty to
+     * thirty minutes (turning over), which reset a strict "no movement" timer
+     * for ever.
+     */
+    private var calmMinutes = 0.0
+
+    /** Consecutive moving readings, broken by a still one or by a long gap. */
+    private var movementStreak = 0
 
     /** Last moment a real heart-rate sample was received. */
     private var lastHeartRateSeenMs = 0L
+
+    /** First moment of the current run of elevated heart-rate samples. */
+    private var elevatedHeartRateSinceMs = 0L
+
+    /** Consecutive readings reporting that the watch is not on the wrist. */
+    private var consecutiveOffWrist = 0
 
     /** Quality of the current night (0-1): drives both the rate AND the ceiling. */
     private var sleepQuality = 1.0
@@ -105,7 +123,6 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
         if (updatedAtMs == 0L) {
             updatedAtMs = t
             measuredAtMs = reading.watchTimeMs
-            lastMovementMs = t
             accountingDay = dayIndex(t)
             applyReading(reading)
             if (reading.heartRate > 20.0) lastHeartRateSeenMs = t
@@ -114,10 +131,12 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
         }
 
         var dtMin = (t - updatedAtMs) / 60000.0
-        // A gap (watch removed, app killed) must not empty the gauge: only the
-        // first two minutes are counted as actually lived.
+        // A gap (watch removed, app killed) must not empty the gauge. The cap has
+        // to stay above the watch's real cadence though: it dozes at night and
+        // its readings can be half an hour apart, and a two-minute cap simply
+        // threw those minutes away — the night then recharged almost nothing.
         if (dtMin < 0) dtMin = 0.0
-        if (dtMin > 2.0) dtMin = 2.0
+        if (dtMin > settings.maxIntegrationGapMin) dtMin = settings.maxIntegrationGapMin
         updatedAtMs = t
         measuredAtMs = reading.watchTimeMs
 
@@ -129,7 +148,7 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
             // description of the present, so it must stop driving the strain.
             heartRate = 0.0
         }
-        updatePhase(t, reading)
+        updatePhase(t, reading, dtMin)
         evaluateSleepQuality(t)
         computeFlows(t)
         integrate(t, dtMin)
@@ -191,36 +210,84 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
         learnedRestingHeartRate = learnedRestingHeartRate.coerceIn(FC_REPOS_MIN_PLAUSIBLE, FC_REPOS_MAX_PLAUSIBLE)
     }
 
-    /** Sleep = near-zero movement plus low heart rate, for `minSleepDurationMin`. */
-    private fun updatePhase(t: Long, m: Reading) {
+    /**
+     * Sleep = accumulated calm plus a heart rate that is **not elevated**.
+     *
+     * Two things had to change after reading the journal:
+     *
+     *  - the heart-rate criterion is relative to the learned resting rate, not
+     *    an absolute value. A sleeping adult's heart rate is routinely 55-70
+     *    bpm, so an absolute threshold around 62 counted a normal night as
+     *    "activity": the night never opened, or one sample at 03:54 woke it;
+     *  - calm time is **accumulated**. A real sleeper turns over every twenty
+     *    minutes, and the old rule reset a thirty-minute timer on every bump,
+     *    so the night was reported as barely an hour.
+     *
+     * A waking is a clear signal only: a strong movement, three moving readings
+     * in a row, or a heart rate that stays elevated. One optical sample or one
+     * turn-over is noise, not a waking.
+     */
+    private fun updatePhase(t: Long, m: Reading, dtMin: Double) {
         // Off the wrist, stillness and a missing heart rate are indistinguishable
         // from sleep — and that is exactly how a "night" ran for more than 90
         // hours while the watch sat on its charger. Without skin contact there is
         // no sleep to record, so the night ends there.
-        if (!m.watchWorn) {
+        //
+        // But not on the first reading: the availability flag flaps (it reports
+        // OFF_BODY for a moment while the PPG acquires a signal). The journal
+        // shows a whole night cut short by one such reading at 03:54.
+        consecutiveOffWrist = if (m.watchWorn) 0 else consecutiveOffWrist + 1
+        if (consecutiveOffWrist >= settings.offWristGraceReadings) {
             if (asleep) {
                 asleep = false
                 recordNightEnd(t)
             }
+            calmMinutes = 0.0
+            movementStreak = 0
             phase = Phase.AWAKE
             return
         }
 
-        val mouvement = m.activity >= settings.sleepActivityThreshold
-        val coeurActif = heartRate > 0.0 && heartRate >= settings.sleepHeartRateThreshold
-        if (mouvement || coeurActif) lastMovementMs = t
+        val still = m.activity < settings.stillActivityThreshold
+        val strongMovement = m.activity >= settings.wakeActivityThreshold
+
+        // Stillness is accumulated: a turn-over adds nothing but does not erase
+        // the calm already earned. A strong movement or a long silence does.
+        if (still && m.watchWorn) {
+            calmMinutes = (calmMinutes + dtMin).coerceAtMost(MAX_NIGHT_HOURS * 60.0)
+        } else if (strongMovement) {
+            calmMinutes = 0.0
+        }
+
+        movementStreak = when {
+            still -> 0
+            dtMin <= settings.movementStreakWindowMin -> movementStreak + 1
+            else -> 1
+        }
+
+        // A remembered heart rate only says something about the present while it
+        // is recent, and only while a value is actually held: the stale guard
+        // above zeroes it after half an hour of silence.
+        val heartRateFresh = heartRate > 0.0 && lastHeartRateSeenMs > 0L &&
+            (t - lastHeartRateSeenMs) <= HEART_RATE_MEMORY_MS
+        val coeurActif = heartRateFresh && heartRate >= sleepHeartRateLimit()
+        if (coeurActif) {
+            if (elevatedHeartRateSinceMs == 0L) elevatedHeartRateSinceMs = t
+        } else {
+            elevatedHeartRateSinceMs = 0L
+        }
 
         if (!asleep) {
-            val calmeDepuisMin = (t - lastMovementMs) / 60000.0
             // A night needs a living heart behind it. A watch lying on a table is
             // still with no heart rate at all, and declaring sleep there is how a
             // bogus half-hour night showed up in the journal while nobody was
             // wearing it. At least one real sample must be recent.
-            val heartRateRecent = lastHeartRateSeenMs > 0L &&
-                (t - lastHeartRateSeenMs) <= HEART_RATE_MEMORY_MS
-            if (calmeDepuisMin >= settings.minSleepDurationMin && heartRateRecent) {
+            if (calmMinutes >= settings.minSleepDurationMin &&
+                heartRateFresh && !coeurActif
+            ) {
                 asleep = true
-                sleepStartMs = t - (settings.minSleepDurationMin * 60000.0).toLong()
+                // The night starts when the calm did, not when it was noticed.
+                sleepStartMs = t - (calmMinutes * 60000.0).toLong()
             }
         } else {
             // A night longer than the cap is not a night: the watch was left on a
@@ -229,25 +296,50 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
             if (nightMinutes > MAX_NIGHT_MIN) {
                 asleep = false
                 recordNightEnd(t)
+                calmMinutes = 0.0
+                movementStreak = 0
                 phase = Phase.AWAKE
                 return
             }
-            val immobileDepuisMin = (t - lastMovementMs) / 60000.0
-            // clear waking: distinct movement, or heart rate rising durably
-            if (immobileDepuisMin < 3.0 && mouvement) asleep = false
-            if (immobileDepuisMin < 1.0 && coeurActif) asleep = false
+            val hrEleveDepuisMin = if (elevatedHeartRateSinceMs > 0L) {
+                (t - elevatedHeartRateSinceMs) / 60000.0
+            } else {
+                0.0
+            }
+            val reveil = strongMovement ||
+                movementStreak >= settings.wakeMovementReadings ||
+                hrEleveDepuisMin >= settings.wakeHeartRateSustainMin
+            if (reveil) {
+                asleep = false
+                recordNightEnd(t)
+                // A waking interrupts the calm: falling back asleep must be
+                // earned by another full calm period, not granted instantly.
+                calmMinutes = 0.0
+                movementStreak = 0
+            }
         }
         phase = if (asleep) Phase.ASLEEP else Phase.AWAKE
     }
 
+    /**
+     * Heart rate above which the body counts as awake.
+     *
+     * Resting rate is learned as the physiological minimum, so this sits above a
+     * normal sleeping heart rate and below a real waking.
+     */
+    private fun sleepHeartRateLimit(): Double =
+        (effectiveRestingHeartRate + settings.sleepHeartRateMargin)
+            .coerceAtLeast(MIN_SLEEP_HEART_RATE_LIMIT)
+
     /** Records the night that just ended, clamped to a plausible length. */
     private fun recordNightEnd(t: Long) {
-        if (currentQuality != 1.0 || sleepStartMs > 0L) {
+        // Idempotent: `evaluateSleepQuality` calls this on every waking reading,
+        // and a second call must not overwrite the night with a zero length.
+        if (sleepStartMs > 0L) {
             lastSleepQuality = currentQuality
-            if (sleepStartMs > 0L) {
-                lastNightHours = ((t - sleepStartMs) / 3_600_000.0)
-                    .coerceIn(0.0, MAX_NIGHT_HOURS)
-            }
+            lastNightHours = ((t - sleepStartMs) / 3_600_000.0)
+                .coerceIn(0.0, MAX_NIGHT_HOURS)
+            sleepStartMs = 0L
         }
         sleepQuality = 1.0
     }
@@ -476,6 +568,10 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
         currentQuality = snapshot.currentQuality
         lastSleepQuality = snapshot.lastQuality
         lastNightHours = snapshot.lastHours
+        // The calm accumulated before the restart is unknown; requiring a fresh
+        // period is safer than trusting a stale counter.
+        calmMinutes = 0.0
+        movementStreak = 0
         if (asleep) {
             sleepQuality = snapshot.currentQuality
             phase = Phase.ASLEEP
@@ -523,6 +619,14 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
         /** Resting heart rate used until a reading has allowed learning it. */
         const val FC_REPOS_DEPART = 60.0
 
+        /**
+         * Floor of the waking heart-rate limit.
+         *
+         * With a very low learned resting rate the margin alone would sit below a
+         * normal sleeping heart rate; this keeps the limit plausible.
+         */
+        const val MIN_SLEEP_HEART_RATE_LIMIT = 70.0
+
         /** Plausibility bounds of the learned resting heart rate. */
         const val FC_REPOS_MIN_PLAUSIBLE = 38.0
         const val FC_REPOS_MAX_PLAUSIBLE = 90.0
@@ -535,14 +639,20 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
          * reported 51 hours of sleep on a gauge stuck at 0 %.
          */
         /**
+         * After this long without a sample, the last heart rate stops counting.
+         *
+         * The strain must not be driven by a heart that is no longer being
+         * measured: the journal showed a watch taken off feeding its last value
+         * for hours, draining the gauge at 3.6 points an hour.
+         */
+        const val HEART_RATE_STALE_MS = 30 * 60_000L
+
+        /**
          * How long a heart-rate sample stays meaningful for sleep detection.
          *
          * The watch samples the optical sensor during its bursts, so several
          * minutes can separate two values even when it is worn.
          */
-        /** After this long without a sample, the last heart rate stops counting. */
-        const val HEART_RATE_STALE_MS = 30 * 60_000L
-
         const val HEART_RATE_MEMORY_MS = 15 * 60_000L
 
         const val MAX_NIGHT_MIN = 16 * 60.0

@@ -55,6 +55,12 @@ class CollectionService : Service() {
     @Volatile private var lastSuccessMs = 0L
     @Volatile private var lastPublishMs = 0L
 
+    /** Throttles the notification: reposting it on every send wakes the system all night. */
+    private var lastNotificationMs = 0L
+
+    /** Throttles the on-disk copy of the pending queue. */
+    private var lastSaveMs = 0L
+
     /** Readings waiting for a link, persisted so a restart loses nothing. */
     private val pendingFile: File by lazy { File(filesDir, "pending_readings.jsonl") }
 
@@ -128,7 +134,6 @@ class CollectionService : Service() {
                     currentActivity = mean
                     lastBurstAtMs = System.currentTimeMillis()
                 }
-                updateNotification()
                 executor.execute { publishWindow() }
             }
         }
@@ -153,8 +158,7 @@ class CollectionService : Service() {
 
     private fun publishWindow() {
         val now = System.currentTimeMillis()
-        WatchState.montreNonPortee =
-            sensors.disponibiliteFc.contains("OFF_BODY", ignoreCase = true)
+        WatchState.montreNonPortee = !watchWornNow()
 
         val reading: Reading? = synchronized(lock) {
             if (currentActivity < 0.0 && heartRateCount == 0 && windowSteps == 0) {
@@ -164,7 +168,11 @@ class CollectionService : Service() {
                     watchTimeMs = now,
                     heartRate = when {
                         heartRateCount > 0 -> heartRateSum / heartRateCount
-                        watchWornNow() -> lastHeartRate
+                        // The last known value is only sent while it is still
+                        // fresh. Forwarding an hours-old heart rate made the phone
+                        // believe the sensor was alive and the body awake, which
+                        // is exactly how a night failed to open.
+                        sensors.heartRateRecent() -> lastHeartRate
                         else -> 0.0
                     },
                     rr = emptyList(),          // not exposed by Wear OS
@@ -240,19 +248,40 @@ class CollectionService : Service() {
         } else {
             offlinePackets += batch.size
             WatchState.majHorsLigne(offlinePackets)
-            WatchState.lastMessage = "Bluetooth unavailable, ${queueSize()} pending"
+            WatchState.lastMessage = "${bluetooth.status()}, ${queueSize()} pending"
             Log.i(TAG, "Bluetooth unavailable, ${queueSize()} reading(s) pending")
         }
     }
 
     private fun queueSize(): Int = synchronized(queue) { queue.size }
 
-    private fun watchWornNow(): Boolean =
-        !sensors.disponibiliteFc.contains("OFF_BODY", ignoreCase = true)
+    /**
+     * Whether the watch is on the wrist.
+     *
+     * A plausible heart-rate sample is the ground truth: it can only be measured
+     * through skin contact. The Health Services availability flag flaps
+     * (`ACQUIRING`, then a momentary `UNAVAILABLE_DEVICE_OFF_BODY`) while the
+     * optical sensor settles, so it is only used when no fresh sample exists.
+     */
+    private fun watchWornNow(): Boolean {
+        if (sensors.heartRateRecent()) return true
+        return !sensors.disponibiliteFc.contains("OFF_BODY", ignoreCase = true)
+    }
 
     // ------------------------------------------------------------------ queue
 
-    private fun saveQueue() {
+    /**
+     * Persists the pending queue.
+     *
+     * Throttled: rewriting the whole file on every send meant a full file write
+     * every thirty seconds, and a growing one — with a queue of thousands of
+     * readings — all night long. The queue is only ever a crash-recovery copy,
+     * so a few minutes of lag is a fair trade.
+     */
+    private fun saveQueue(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastSaveMs < SAVE_INTERVAL_MS) return
+        lastSaveMs = now
         try {
             val snapshot = synchronized(queue) { queue.toList() }
             pendingFile.writeText(snapshot.joinToString("\n") { it.toJson(0L) })
@@ -312,20 +341,21 @@ class CollectionService : Service() {
         }
     }
 
-    /** The notification is refreshed once per send, never every tick. */
+    /**
+     * The notification is refreshed at most once every few minutes.
+     *
+     * On Wear OS every post is handed to the notification stream manager, which
+     * converts, stores and logs it; reposting on every send kept the system
+     * awake all night for a text that changes by one digit.
+     */
     private fun updateNotification(reading: Reading) {
+        val now = System.currentTimeMillis()
+        if (now - lastNotificationMs < NOTIFICATION_MIN_INTERVAL_MS) return
+        lastNotificationMs = now
         try {
             val hr = if (reading.heartRate > 0) "FC ${reading.heartRate.toInt()}" else "FC --"
             getSystemService(NotificationManager::class.java)
                 .notify(NOTIFICATION_ID, buildNotification("$hr · ${queueSize()} pending"))
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun updateNotification() {
-        try {
-            getSystemService(NotificationManager::class.java)
-                .notify(NOTIFICATION_ID, buildNotification(getString(R.string.collection_running)))
         } catch (_: Exception) {
         }
     }
@@ -352,7 +382,7 @@ class CollectionService : Service() {
 
     override fun onDestroy() {
         WatchState.collecteEnCours = false
-        saveQueue()
+        saveQueue(force = true)
         try {
             sensors.stop()
         } catch (_: Exception) {
@@ -395,6 +425,12 @@ class CollectionService : Service() {
 
         /** How long a successful send keeps the link considered alive. */
         const val CONNECTED_WINDOW_MS = 300_000L
+
+        /** Minimum gap between two on-disk copies of the pending queue. */
+        const val SAVE_INTERVAL_MS = 5 * 60_000L
+
+        /** Minimum gap between two notification refreshes. */
+        const val NOTIFICATION_MIN_INTERVAL_MS = 5 * 60_000L
 
         /** Cap on readings kept while offline. */
         const val MAX_PENDING = 10_000

@@ -79,6 +79,28 @@ level   += (recharge − drain) × duration
 still watch reads about 9.8 m/s² (gravity) and would saturate strain
 permanently. Walking is around 1.5 m/s².
 
+### How sleep is detected
+
+Wear OS exposes neither sleep stages nor skin temperature, so sleep is inferred
+from movement and heart rate:
+
+- **calm is accumulated**, not required without interruption. A real sleeper
+  turns over every twenty minutes; a strict "no movement for 30 min" timer was
+  reset by every turn-over, so the night was reported as barely an hour. Calm
+  minutes now add up, and an isolated movement neither adds nor resets them;
+- the waking heart-rate limit is **relative to the learned resting rate**
+  (`sleepHeartRateMargin` above it). A sleeping adult's heart rate is 55-70 bpm,
+  so the old absolute 62 bpm threshold treated a normal night as "activity":
+  the night never opened, or one sample woke it;
+- a waking needs a **clear** signal: a strong movement (walking), three moving
+  readings in a row, or a heart rate that stays elevated for three minutes. One
+  turn-over or one noisy optical sample no longer ends the night;
+- one off-wrist reading no longer closes the night either: the availability flag
+  flaps while the optical sensor acquires its signal. Three in a row do.
+
+`SleepDetectionTest` replays the real night recorded in the phone's journal, so
+these rules are checked against what actually happened.
+
 ### No calibration is needed
 
 The app works from the first launch, without anyone knowing their own numbers:
@@ -161,7 +183,10 @@ watch ──reading (JSON, one line)──> phone : RFCOMM socket
   what silently broke a whole night.
 - `BluetoothChannel` (watch) keeps the socket open between sends. Bluetooth is
   already up for the Wear connection, so a line costs almost nothing; only the
-  read needs a watchdog, since a Bluetooth socket has no `SO_TIMEOUT`.
+  read needs a watchdog, since a Bluetooth socket has no `SO_TIMEOUT`. A failed
+  or silent link is retried with an exponential back-off (30 s to 10 min) and a
+  bounded 8 s `connect()`: paging a phone that is out of range all night is what
+  emptied a charged watch in one night.
 - Every reading is acknowledged with the current state, so the watch displays the
   same gauge as the phone.
 - When the phone is out of range, readings are **written to disk** (up to 10 000)
@@ -202,25 +227,40 @@ Verified in the sources of `health-services-client` 1.1.0: Wear OS exposes
 
 ## Watch battery usage
 
-The first version drained the watch battery. Four causes, all fixed:
+The first version drained the watch battery. The causes found, all fixed:
 
 | Cause | Before | After |
 |---|---|---|
-| Accelerometer | ~50 Hz **continuously** | **30 s bursts every 3 min**, sensor **off** in between |
+| Accelerometer | ~50 Hz **continuously** | **20 s bursts every 3 min**, sensor **off** in between |
 | Wake lock | 12 h `PARTIAL_WAKE_LOCK` | **none** |
-| Notification | rewritten every 10 s | once per send |
+| Notification | rewritten every 10 s | at most every **5 min** |
 | Watch screen | refreshed every 3 s | every 30 s |
+| Bluetooth retry | **unbounded `connect()`** on every send | bounded 8 s, exponential back-off to 10 min |
+| Pending queue | whole file rewritten on every send | at most every 5 min |
 
 The accelerometer was by far the most expensive part: moving it to bursts cuts
 its consumption by more than 70×. The settings live in `CollectionService.kt`:
 
-- `BURST_DURATION_S = 30` — length of a burst;
+- `BURST_DURATION_S = 20` — length of a burst;
 - `BURST_INTERVAL_S = 180` — gap between two bursts;
 - `SEND_INTERVAL_S = 30` — gap between two sends.
 
 A POST of a few dozen bytes costs far less than a sensor: the sensor is what had
 to be spaced out, not the send. To cut consumption further, raise
 `BURST_INTERVAL_S` to 900.
+
+### The night the watch died
+
+The phone's journal showed a day-long hole — the watch delivered nothing for
+26 hours — and the watch was flat afterwards. The cause was the reconnection, not
+the sensors: `BluetoothSocket.connect()` is blocking and has **no timeout**, and
+the watch retried it on every send while the phone was unreachable. Paging the
+phone for tens of seconds every few minutes empties a 295 mAh battery in a night.
+
+`BluetoothChannel` now bounds an attempt to `CONNECT_TIMEOUT_MS = 8 s`, counts
+failures, and backs off 30 s → 1 min → 2 min … up to `MAX_BACKOFF_MS = 10 min`.
+Readings are never lost in the meantime: they are queued on disk and flushed in
+one batch when the phone answers again.
 
 ---
 
@@ -322,12 +362,14 @@ good night from a bad one, and works with no calibration at all.
 - **No HRV or sleep stages**: that data is proprietary and absent from the
   public Wear OS API. Recharge is a single rate, modulated by a circadian curve
   and by the estimated quality.
-- **Watch on its charger**: still, and with no heart rate, so it looks like
-  sleep. The gauge rises while the watch charges.
+- **Watch on its charger**: still, and with no heart rate. A night now needs a
+  recent, real heart-rate sample, and three consecutive off-wrist readings close
+  it, so a watch on a table no longer recharges the gauge.
 - **The gauge starts at 65 %** on first install, then converges over one night.
   State is persisted afterwards.
-- **A gap longer than 5 minutes** (watch taken off) only counts as 2 minutes: the
-  gauge does not drain while the watch sits on a table.
+- **A gap longer than 30 minutes** (phone killed for hours) counts as 30 minutes:
+  the watch dozes at night and its readings can be half an hour apart, so the cap
+  has to sit above that cadence — otherwise the night recharges almost nothing.
 - **The rate constants** (`drainPerHour`, `sleepCharge`, `referenceActivity`) are
   calibrated against one person. They are the three levers to adjust if the gauge
   drains too fast or too slowly. The heart parameters are either learned or
