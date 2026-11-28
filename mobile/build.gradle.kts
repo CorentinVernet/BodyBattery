@@ -51,7 +51,7 @@ dependencies {
     implementation(project(":core"))
 
     implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
 
     // Material 3: dark/light themes, cards, buttons and refined typography
