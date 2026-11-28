@@ -13,7 +13,7 @@ after installation, with no configuration.
 
 | Phone | Watch |
 |---|---|
-| Battery, state, sleep quality, today's balance, settings | Battery, state, start/stop |
+| Battery, state, last night, today's balance, journal, settings | Battery, state, start/stop |
 
 ---
 
@@ -28,6 +28,7 @@ after installation, with no configuration.
 - [Building](#building)
 - [Installing](#installing)
 - [Tuning the gauge](#tuning-the-gauge)
+- [Privacy and security](#privacy-and-security)
 - [Known limitations](#known-limitations)
 
 ---
@@ -35,27 +36,30 @@ after installation, with no configuration.
 ## Architecture
 
 ```
-app/
+.
 ├── core/        algorithm + protocol — pure Kotlin, no Android, unit-tested
 │   ├── Settings.kt              every tunable constant of the model
-│   ├── BodyBatteryEngine.kt     charge/drain integration, sleep quality
+│   ├── BodyBatteryEngine.kt     charge/drain integration, sleep detection, quality
 │   ├── Reading.kt               the packet exchanged + the exposed state
 │   └── Protocol.kt              JSON serialisation + the Bluetooth service UUID
 ├── mobile/      phone app
-│   ├── ui/BatteryView.kt        hand-drawn battery
-│   ├── ui/SettingsActivity.kt   profile, language, theme
-│   ├── Preferences.kt           preference storage
-│   ├── BluetoothBridge.kt       RFCOMM server for the watch
+│   ├── MainActivity.kt          main screen (gauge, state, night, daily balance)
 │   ├── BatteryService.kt        foreground service, watchdog, notification
-│   ├── KeepAliveReceiver.kt     restarts the service if the system kills it
+│   ├── BluetoothBridge.kt       RFCOMM server for the watch
 │   ├── SharedState.kt           shared state, persisted to disk
-│   └── MainActivity.kt
+│   ├── Journal.kt               plain and raw journal
+│   ├── Preferences.kt           profile, theme, language
+│   ├── BootReceiver.kt          restarts the service after a reboot
+│   ├── KeepAliveReceiver.kt     restarts the service if the system kills it
+│   └── ui/                      BatteryView, SettingsActivity, JournalActivity, ThemeSupport
 └── wear/        watch app
+    ├── CollectionService.kt     cadence, on-disk queue, sending
     ├── Sensors.kt               Health Services + accelerometer bursts
     ├── BluetoothChannel.kt      RFCOMM client towards the phone
-    ├── CollectionService.kt     sampling, on-disk queue, sending
+    ├── WatchActivity.kt         watch screen
     ├── WearBatteryView.kt       battery for a round screen
-    └── WatchActivity.kt
+    ├── WatchState.kt            state received from the phone
+    └── WearBootReceiver.kt      restarts collection after a reboot
 ```
 
 The `:core` module has no Android dependency: it is tested on its own with
@@ -65,19 +69,31 @@ The `:core` module has no Android dependency: it is tested on its own with
 
 ## The model
 
-For every reading (one per minute), the engine computes two flows and integrates:
+For every reading, the engine computes two flows and integrates them over the
+time elapsed since the previous reading:
 
 ```
 strain   = max( movement , heart ) × HRV_modulation    (0-100)
 drain    = drainPerHour × strain / referenceStrain
-recharge = asleep ? sleepCharge × quality × circadian_curve
+recharge = asleep ? sleepCharge × early_night × quality
                   : passive_late_evening_rest
 level   += (recharge − drain) × duration
 ```
 
-**Movement strain is a standard deviation of acceleration**, never a mean: a
-still watch reads about 9.8 m/s² (gravity) and would saturate strain
-permanently. Walking is around 1.5 m/s².
+- **Movement strain is a standard deviation of acceleration**, never a mean: a
+  still watch reads about 9.8 m/s² (gravity) and would saturate strain
+  permanently. Walking is around 1.5 m/s².
+- **Heart strain** is the heart-rate reserve used, relative to the learned resting
+  rate.
+- There is a small floor of strain (basal metabolism), so the gauge drains slowly
+  even at rest.
+- **Passive recharge** only exists in the late evening and only at rest. It is
+  marginal on purpose: real recharge is sleep.
+- The time base is the **phone clock**; the watch clock is not used, so its drift
+  cannot distort the integration. The elapsed time of one step is capped at
+  30 minutes (see [Known limitations](#known-limitations)).
+- HRV and skin temperature are supported by the model but **never provided by
+  Wear OS**, so they stay neutral.
 
 ### How sleep is detected
 
@@ -87,39 +103,43 @@ from movement and heart rate:
 - **calm is accumulated**, not required without interruption. A real sleeper
   turns over every twenty minutes; a strict "no movement for 30 min" timer was
   reset by every turn-over, so the night was reported as barely an hour. Calm
-  minutes now add up, and an isolated movement neither adds nor resets them;
-- the waking heart-rate limit is **relative to the learned resting rate**
-  (`sleepHeartRateMargin` above it). A sleeping adult's heart rate is 55-70 bpm,
-  so the old absolute 62 bpm threshold treated a normal night as "activity":
-  the night never opened, or one sample woke it;
-- a waking needs a **clear** signal: a strong movement (walking), three moving
-  readings in a row, or a heart rate that stays elevated for three minutes. One
-  turn-over or one noisy optical sample no longer ends the night;
-- one off-wrist reading no longer closes the night either: the availability flag
-  flaps while the optical sensor acquires its signal. Three in a row do.
+  minutes now add up. A turn-over neither adds nor resets them; only a strong
+  movement (walking pace) resets them;
+- the heart-rate limit is **relative to the learned resting rate**
+  (`sleepHeartRateMargin` above it, never below 70 bpm). A sleeping adult's
+  heart rate is 55-70 bpm, so an absolute threshold treated a normal night as
+  "activity": the night never opened, or one sample woke it;
+- **entering sleep** needs at least 30 minutes of accumulated calm, a **recent
+  real heart-rate sample**, and a heart rate under that limit. The night starts
+  when the calm started, not when it was confirmed;
+- **waking** needs a clear signal: a strong movement, three moving readings in a
+  row, or a heart rate that stays elevated for three minutes. One turn-over or one
+  noisy optical sample no longer ends the night;
+- one off-wrist reading no longer closes the night: the availability flag flaps
+  while the optical sensor acquires its signal. Three in a row do;
+- a night longer than 16 hours is closed (watch left on a table, or a waking that
+  was missed).
 
-`SleepDetectionTest` replays the real night recorded in the phone's journal, so
-these rules are checked against what actually happened.
+`SleepDetectionTest` replays a real night recorded in the phone's journal (as
+relative offsets only), so these rules are checked against what actually
+happened.
 
-### No calibration is needed
+### Sleep quality and the nightly ceiling
 
-The app works from the first launch, without anyone knowing their own numbers:
+Quality is a number between 0.30 and 1. It combines **duration (55 %)**, **HRV
+(30 %)** and **skin temperature (15 %)**; since the last two are unavailable on
+Wear OS they stay neutral, and in practice quality follows the duration of the
+night. It acts in two ways:
 
-| Quantity | Without configuration | If the person enters it |
-|---|---|---|
-| Max heart rate | estimated with `220 − age` | used as given |
-| Resting heart rate | **learned** from the readings (lowest value seen: fast fall, near-zero rise) | pinned value |
+- on the **rate** of recharge;
+- on the **ceiling** reachable during the night (`quality × 100`, bounded by
+  `minNightCeiling`).
 
-Age itself has a neutral default. `AutoCalibrationTest` locks this property down:
-the default settings contain **no** personal value, resting heart rate is
-learned, an outlying reading (sensor dropping out) is ignored, and the gauge
-stays usable both at rest and during effort with no calibration at all.
+Without that ceiling, a long enough night always saturated at 100 and the gauge
+stopped telling a good night from a bad one. That was the flaw of the first
+version. Indicative levels on waking, starting from 30 %:
 
-### Waking level reflects sleep quality
-
-This is a requirement of the model, covered by `SleepQualityTest`:
-
-| Night | Level on waking (starting from 30 %) |
+| Night | Level on waking |
 |---|---|
 | 9 h, good recovery | ~97 % |
 | 8 h | ~89 % |
@@ -129,27 +149,22 @@ This is a requirement of the model, covered by `SleepQualityTest`:
 | 4 h | ~56 % |
 | 3 h | ~48 % |
 
-Quality combines **duration 55 %**, **HRV 30 %**, **skin temperature 15 %**. It
-acts in two ways:
+`SleepQualityTest` checks that a full night ends close to 100 % and that shorter
+nights end lower.
 
-- on the **rate** of recharge;
-- on the **ceiling** reachable during the night (`quality × 100`, bounded by
-  `minNightCeiling`).
+### No calibration is needed
 
-Without that ceiling, a long enough night always saturated at 100 and the gauge
-stopped telling a good night from a bad one. That was the flaw of the first
-version.
+The app works from the first launch, without anyone knowing their own numbers:
 
-### Sleep detection
+| Quantity | Without configuration | If the person enters it |
+|---|---|---|
+| Max heart rate | estimated with `220 − age` | used as given |
+| Resting heart rate | **learned** from the readings (lowest value seen: fast fall, near-zero rise, bounded 38-90) | pinned value |
 
-Three conditions at once, held over time:
-
-1. standard deviation of acceleration **< 0.12 m/s²** (an awake seated person
-   sits at 0.1-0.4, so stays above the threshold);
-2. heart rate **< 62 bpm**;
-3. for at least **30 minutes** in a row.
-
-Waking is triggered by a clear movement or a rise in heart rate.
+Age itself has a neutral default. `AutoCalibrationTest` locks this property down:
+the default settings contain **no** personal value, resting heart rate is
+learned, an outlying reading (sensor dropping out) is ignored, and the gauge
+stays usable both at rest and during effort with no calibration at all.
 
 ---
 
@@ -170,7 +185,8 @@ uses the third one, because the other two kept failing in real use:
 
 The watch and the phone are paired at the system level, so an RFCOMM socket
 between them works everywhere the Wear connection works, on any network, with
-the phone on mobile data, and without Play Services.
+the phone on mobile data, and without Play Services. Wi-Fi, HTTP and the Data
+Layer were removed from the project.
 
 ```
 watch ──reading (JSON, one line)──> phone : RFCOMM socket
@@ -178,22 +194,36 @@ watch ──reading (JSON, one line)──> phone : RFCOMM socket
 ```
 
 - `BluetoothBridge` (phone) listens once, for the lifetime of the service, on a
-  fixed service UUID. It must not be closed between sessions: closing it made the
-  watch's next connection fail with *"socket might closed or timeout"*, which is
-  what silently broke a whole night.
-- `BluetoothChannel` (watch) keeps the socket open between sends. Bluetooth is
-  already up for the Wear connection, so a line costs almost nothing; only the
-  read needs a watchdog, since a Bluetooth socket has no `SO_TIMEOUT`. A failed
-  or silent link is retried with an exponential back-off (30 s to 10 min) and a
-  bounded 8 s `connect()`: paging a phone that is out of range all night is what
-  emptied a charged watch in one night.
+  fixed service UUID (secure RFCOMM). It must not be closed between sessions:
+  closing it made the watch's next connection fail with *"socket might closed or
+  timeout"*, which is what silently broke a whole night.
+- `BluetoothChannel` (watch) keeps the socket open between sends and remembers
+  the device that accepted the last connection. Bluetooth is already up for the
+  Wear connection, so a line costs almost nothing; only the read needs a
+  watchdog, since a Bluetooth socket has no `SO_TIMEOUT`. A failed or silent link
+  is retried with an exponential back-off (30 s to 10 min) and a bounded 8 s
+  `connect()`: paging a phone that is out of range all night is what emptied a
+  charged watch in one night.
 - Every reading is acknowledged with the current state, so the watch displays the
   same gauge as the phone.
 - When the phone is out of range, readings are **written to disk** (up to 10 000)
   and sent as soon as the link comes back, in batches of 200.
+- The JSON fields are read with defaults, so adding a field is safe; removing one
+  would break older versions. The protocol and the persisted state are a
+  compatibility surface: additive changes only.
+
+### Cadence
+
+| Constant | Value | Role |
+|---|---|---|
+| `BURST_DURATION_S` | 20 s | length of an accelerometer burst (10 Hz) |
+| `BURST_INTERVAL_S` | 180 s | gap between bursts while the phone answers (300 s offline) |
+| `SEND_INTERVAL_S` | 30 s | gap between sends while the phone answers (180 s offline) |
+
+At night the watch dozes, and readings can be 9 to 36 minutes apart. The phone's
+engine is built to accept that cadence.
 
 ---
-
 
 ## What the watch can measure
 
@@ -203,7 +233,7 @@ Verified in the sources of `health-services-client` 1.1.0: Wear OS exposes
 | Data | Source | Rate | Use |
 |---|---|---|---|
 | **Movement** | Android accelerometer (standard deviation of the magnitude) | 20 s bursts every 3 min | **drives the drain** |
-| **Heart rate** | Health Services `HEART_RATE_BPM` | ~1 s | raises strain |
+| **Heart rate** | Health Services `HEART_RATE_BPM` | only during a burst | raises strain, detects sleep |
 | **Steps** | Health Services `STEPS` | — | **not supported** on the test watch |
 
 ### Two Wear OS 5 pitfalls
@@ -218,10 +248,9 @@ Verified in the sources of `health-services-client` 1.1.0: Wear OS exposes
 ### What is not accessible
 
 - **HRV (rmssd)**: absent from the public Wear OS API. Manufacturers compute it
-  in their own app and do not share it. The engine does not depend on it — it
-  uses a slow reference of the variability that is available.
-- **Sleep stages**: proprietary as well. Sleep is therefore inferred from
-  movement and heart rate.
+  in their own app and do not share it. The engine does not depend on it.
+- **Sleep stages** and **skin temperature**: not exposed either. Sleep is
+  therefore inferred from movement and heart rate.
 
 ---
 
@@ -232,6 +261,7 @@ The first version drained the watch battery. The causes found, all fixed:
 | Cause | Before | After |
 |---|---|---|
 | Accelerometer | ~50 Hz **continuously** | **20 s bursts every 3 min**, sensor **off** in between |
+| Heart-rate sensor | could stay on after a refused burst | registered **during a burst only**, always released |
 | Wake lock | 12 h `PARTIAL_WAKE_LOCK` | **none** |
 | Notification | rewritten every 10 s | at most every **5 min** |
 | Watch screen | refreshed every 3 s | every 30 s |
@@ -245,9 +275,9 @@ its consumption by more than 70×. The settings live in `CollectionService.kt`:
 - `BURST_INTERVAL_S = 180` — gap between two bursts;
 - `SEND_INTERVAL_S = 30` — gap between two sends.
 
-A POST of a few dozen bytes costs far less than a sensor: the sensor is what had
-to be spaced out, not the send. To cut consumption further, raise
-`BURST_INTERVAL_S` to 900.
+A line of a few dozen bytes over an already-open Bluetooth socket costs far less
+than a sensor: the sensor is what had to be spaced out, not the send. To cut
+consumption further, raise `BURST_INTERVAL_S` to 900.
 
 ### The night the watch died
 
@@ -268,9 +298,12 @@ one batch when the phone answers again.
 
 - A **drawn battery** (body, positive terminal, proportional fill) with the
   percentage **inside**, on the phone and on the watch;
-- colour by level; **purple during sleep**;
-- **dark / light / AMOLED / automatic theme** in Settings; AMOLED paints every
-  surface pure black, so an OLED panel switches those pixels off;
+- colour by level (green from 75 %, then light green, yellow, orange and red);
+  **purple during sleep**;
+- **system / dark / light / AMOLED theme** in Settings (AMOLED forces every
+  surface to pure black);
+- a **journal** screen with a plain view (one short sentence per event) and a raw
+  view (technical detail), with sharing and clearing;
 - a **language picker** (system, French, English);
 - the watch stays deliberately minimal: battery, state, one button.
 
@@ -286,7 +319,6 @@ to English. On Android 13+ the same choice is available from the system settings
 ## Building
 
 ```powershell
-cd app
 .\build.ps1                 # tests + both APKs
 .\build.ps1 -Tests          # tests only
 .\build.ps1 -Install        # build, install and grant permissions
@@ -296,8 +328,15 @@ The script finds the Android Studio JDK and the machine's Gradle by itself. Ther
 is no Gradle wrapper in this repository: opening the project in Android Studio
 generates one if you prefer that route.
 
+On Linux or macOS, with a JDK 21 and the Android SDK:
+
+```sh
+printf 'sdk.dir=%s\n' "$HOME/Android/Sdk" > local.properties
+gradle :core:test :wear:assembleDebug :mobile:assembleDebug
+```
+
 Versions: AGP 9.0.1, Kotlin 2.2.20 (bundled with AGP 9), JDK 21, `compileSdk` 36,
-`minSdk` 30.
+`targetSdk` 36, `minSdk` 30, Gradle 9.1.0.
 
 ---
 
@@ -305,19 +344,27 @@ Versions: AGP 9.0.1, Kotlin 2.2.20 (bundled with AGP 9), JDK 21, `compileSdk` 36
 
 ```powershell
 # Phone
-adb install -r app\mobile\build\outputs\apk\debug\mobile-debug.apk
+adb install -r mobile\build\outputs\apk\debug\mobile-debug.apk
 
 # Watch (wireless debugging: Settings > Developer options > Wireless debugging)
-adb connect <WATCH_IP>:5555
-adb -s <WATCH_IP>:5555 install -r app\wear\build\outputs\apk\debug\wear-debug.apk
+adb connect <WATCH_IP>:<PORT>
+adb -s <WATCH_IP>:<PORT> install -r wear\build\outputs\apk\debug\wear-debug.apk
 
-# Required: Health Services permissions
-adb -s <WATCH_IP>:5555 shell pm grant com.bodybattery.wear android.permission.health.READ_HEART_RATE
-adb -s <WATCH_IP>:5555 shell pm grant com.bodybattery.wear android.permission.BODY_SENSORS
-adb -s <WATCH_IP>:5555 shell pm grant com.bodybattery.wear android.permission.ACTIVITY_RECOGNITION
+# Required: runtime permissions on the watch
+adb -s <WATCH_IP>:<PORT> shell pm grant com.bodybattery.wear android.permission.health.READ_HEART_RATE
+adb -s <WATCH_IP>:<PORT> shell pm grant com.bodybattery.wear android.permission.BODY_SENSORS
+adb -s <WATCH_IP>:<PORT> shell pm grant com.bodybattery.wear android.permission.ACTIVITY_RECOGNITION
+adb -s <WATCH_IP>:<PORT> shell pm grant com.bodybattery.wear android.permission.POST_NOTIFICATIONS
+adb -s <WATCH_IP>:<PORT> shell pm grant com.bodybattery.wear android.permission.BLUETOOTH_CONNECT
+adb -s <WATCH_IP>:<PORT> shell pm grant com.bodybattery.wear android.permission.BLUETOOTH_SCAN
 ```
 
-`build.ps1 -Install` does all of that.
+`build.ps1 -Install` does all of that. Turn wireless debugging off once the
+installation is done, and do not use it on a shared or public network.
+
+`install -r` keeps the app data only if the APK is signed with the same key as the
+installed one. A debug build made on another machine has a different key: back up
+the journal and the state first, uninstall, install, then restore.
 
 ### Using it
 
@@ -326,6 +373,7 @@ adb -s <WATCH_IP>:5555 shell pm grant com.bodybattery.wear android.permission.AC
    itself; the button stops it or restarts it.
 3. Within about 30 s the percentage appears on both sides.
 
+The services do not start by themselves after an installation: open each app once.
 `diagnostic.ps1` (PowerShell) and `diagnostic.sh` (Git Bash) show device state
 and the useful logs.
 
@@ -339,42 +387,60 @@ Every constant lives in `core/src/main/kotlin/com/bodybattery/core/Settings.kt`:
 |---|---|
 | `drainPerHour` | drain rate on an ordinary day |
 | `sleepCharge` | recharge rate during sleep |
-| `referenceActivity` | acceleration standard deviation that counts as “strain 100” (1.5 ≈ walking) |
+| `referenceActivity` | acceleration standard deviation that counts as "strain 100" (1.5 ≈ walking) |
 | `minSleepQuality`, `minNightCeiling` | lower bounds of sleep quality |
-| `sleepActivityThreshold`, `sleepHeartRateThreshold`, `minSleepDurationMin` | sleep detection |
+| `stillActivityThreshold`, `wakeActivityThreshold` | what counts as calm and as a clear movement |
+| `sleepHeartRateMargin`, `wakeHeartRateSustainMin` | relative heart-rate limit and sustained rise |
+| `minSleepDurationMin`, `offWristGraceReadings` | sleep detection |
+| `maxIntegrationGapMin` | longest time one reading can account for |
 
-The **heart** parameters are not in that list: they come from the profile
-(`Preferences.settings()`), so from Settings if the person enters them, otherwise
-from auto-calibration.
+The **heart** parameters are not all in that list: max and resting heart rate come
+from the profile (`Preferences.settings()`), so from Settings if the person
+enters them, otherwise from auto-calibration.
 
-After a change, `.\build.ps1 -Tests` replays the 23 behaviour tests: the gauge
+After a change, `.\build.ps1 -Tests` replays the 35 behaviour tests: the gauge
 rises at night, falls during the day, does not saturate, does not drift, tells a
-good night from a bad one, and works with no calibration at all.
+good night from a bad one, copes with sparse readings, and works with no
+calibration at all.
+
+---
+
+## Privacy and security
+
+- **Everything stays on the two devices.** The only link is the Bluetooth socket
+  between the watch and the phone. The app does not use the network, and it has
+  no account and no analytics or tracking.
+- The phone stores its state, its preferences and a journal in the app's private
+  storage. The journal contains heart-rate and activity readings: it leaves the
+  phone only if you share it yourself from the journal screen.
+- The phone listens with the secure RFCOMM variant, between two paired devices.
+- No secret is needed to build or run the project. API keys, keystores and
+  personal files are listed in `.gitignore` and must never be committed.
 
 ---
 
 ## Known limitations
 
-- **The Data Layer does not deliver** on the device pair this was developed
-  against. Everything therefore goes over the local network, **with a Bluetooth
-  fallback** — but freshness off Wi-Fi depends on a layer that has shown
-  weaknesses. That is the point to watch while travelling. On other devices the
-  Data Layer may well work and make the fallback transparent.
-- **No HRV or sleep stages**: that data is proprietary and absent from the
-  public Wear OS API. Recharge is a single rate, modulated by a circadian curve
-  and by the estimated quality.
-- **Watch on its charger**: still, and with no heart rate. A night now needs a
-  recent, real heart-rate sample, and three consecutive off-wrist readings close
-  it, so a watch on a table no longer recharges the gauge.
+- **No HRV, no sleep stages, no skin temperature** on Wear OS: that data is
+  proprietary and absent from the public API. Recharge is a single rate,
+  modulated by an early-night curve and by the estimated quality, which in
+  practice follows the duration of the night.
+- **The watch dozes at night**: readings can be 9 to 36 minutes apart. The
+  30-minute cap on one integration step is a compromise: it covers that cadence
+  while bounding the damage (about 6 points at worst) if the phone is killed for
+  hours.
+- **Watch on its charger**: still, and with no heart rate. A night needs a recent,
+  real heart-rate sample, and three consecutive off-wrist readings close it, so a
+  watch on a table does not recharge the gauge. A watch that is worn and perfectly
+  still remains indistinguishable from light sleep.
 - **The gauge starts at 65 %** on first install, then converges over one night.
   State is persisted afterwards.
-- **A gap longer than 30 minutes** (phone killed for hours) counts as 30 minutes:
-  the watch dozes at night and its readings can be half an hour apart, so the cap
-  has to sit above that cadence — otherwise the night recharges almost nothing.
 - **The rate constants** (`drainPerHour`, `sleepCharge`, `referenceActivity`) are
   calibrated against one person. They are the three levers to adjust if the gauge
   drains too fast or too slowly. The heart parameters are either learned or
   entered in Settings — nothing is hard-coded.
+- **The journal belongs to one installation**: it is lost if the app is
+  uninstalled without a backup.
 
 ---
 
