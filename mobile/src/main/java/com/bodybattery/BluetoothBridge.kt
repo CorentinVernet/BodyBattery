@@ -54,6 +54,12 @@ class BluetoothBridge(
     @Volatile var readingCount = 0
         private set
 
+    /** Socket of the session currently being served, if any. */
+    @Volatile private var sessionSocket: BluetoothSocket? = null
+
+    /** Thread serving [sessionSocket]; a new session replaces it. */
+    private var sessionThread: Thread? = null
+
     private val adapter: BluetoothAdapter?
         get() = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
 
@@ -80,6 +86,10 @@ class BluetoothBridge(
         } catch (_: Exception) {
         }
         serverSocket = null
+        closeQuietly(sessionSocket)
+        sessionSocket = null
+        sessionThread?.interrupt()
+        sessionThread = null
         connected = false
         Log.i(TAG, "Bluetooth channel stopped")
     }
@@ -107,13 +117,7 @@ class BluetoothBridge(
                     closeQuietly(socket)
                     continue
                 }
-                connected = true
-                Log.i(TAG, "watch connected over Bluetooth")
-                Journal.log(
-                    context.getString(R.string.journal_watch_connected),
-                    "RFCOMM session opened",
-                )
-                serve(socket)
+                startSession(socket)
             } catch (e: Exception) {
                 if (!running) return
                 Log.w(TAG, "Bluetooth accept failed: ${e.message}")
@@ -133,9 +137,31 @@ class BluetoothBridge(
                 } catch (_: InterruptedException) {
                     return
                 }
-            } finally {
-                connected = false
             }
+        }
+    }
+
+    /**
+     * Serves [socket] on its own thread, replacing any session already open.
+     *
+     * The accept loop must never block on a session: while it did, a second
+     * connection could not be accepted and a silent peer held the channel for
+     * ever. Closing the previous socket is what ends its blocked read.
+     */
+    private fun startSession(socket: BluetoothSocket) {
+        val previous = sessionSocket
+        sessionSocket = socket
+        connected = true
+        Log.i(TAG, "watch connected over Bluetooth")
+        Journal.log(
+            context.getString(R.string.journal_watch_connected),
+            "RFCOMM session opened",
+        )
+        closeQuietly(previous)
+        sessionThread = Thread { serve(socket) }.apply {
+            name = "bluetooth-session"
+            isDaemon = true
+            start()
         }
     }
 
@@ -205,6 +231,12 @@ class BluetoothBridge(
             // connection fail with "socket might closed or timeout", which is
             // exactly why the phone looked dead for a whole night.
             closeQuietly(socket)
+            // A newer session may already have replaced this one: only the
+            // current session is allowed to clear the shared state.
+            if (sessionSocket === socket) {
+                sessionSocket = null
+                connected = false
+            }
         }
     }
 
@@ -236,7 +268,8 @@ class BluetoothBridge(
             start()
         }
 
-    private fun closeQuietly(socket: BluetoothSocket) {
+    private fun closeQuietly(socket: BluetoothSocket?) {
+        if (socket == null) return
         try {
             socket.close()
         } catch (_: Exception) {
