@@ -318,49 +318,132 @@ to English. On Android 13+ the same choice is available from the system settings
 
 ## Building
 
-```powershell
-.\build.ps1                 # tests + both APKs
-.\build.ps1 -Tests          # tests only
-.\build.ps1 -Install        # build, install and grant permissions
-```
+### Prerequisites
 
-The script finds the Android Studio JDK and the machine's Gradle by itself. There
-is no Gradle wrapper in this repository: opening the project in Android Studio
-generates one if you prefer that route.
+- **JDK 21**: AGP 9 and `jvmToolchain(21)` require it.
+- **Android SDK** with platform 36 and build-tools 36 (Android Studio installs
+  both). Point the build at it with `ANDROID_HOME`/`ANDROID_SDK_ROOT`, or with a
+  `sdk.dir` line in a `local.properties` file (gitignored).
+- **Gradle 9.1.0** on the `PATH`. The repository has no wrapper: install Gradle
+  from gradle.org, or use the Gradle bundled with Android Studio.
+- **adb** (Android platform-tools) to install and debug on the devices.
 
-On Linux or macOS, with a JDK 21 and the Android SDK:
+Versions: AGP 9.0.1, Kotlin 2.2.20 (bundled with AGP 9), `compileSdk` 36,
+`targetSdk` 36, `minSdk` 30.
+
+### Linux / macOS
 
 ```sh
-printf 'sdk.dir=%s\n' "$HOME/Android/Sdk" > local.properties
+export JAVA_HOME=/path/to/jdk-21
+export PATH="$JAVA_HOME/bin:$PATH"
+export ANDROID_HOME="$HOME/Android/Sdk"      # or write sdk.dir in local.properties
+
 gradle :core:test :wear:assembleDebug :mobile:assembleDebug
 ```
 
-Versions: AGP 9.0.1, Kotlin 2.2.20 (bundled with AGP 9), JDK 21, `compileSdk` 36,
-`targetSdk` 36, `minSdk` 30, Gradle 9.1.0.
+### Windows
+
+```powershell
+.\build.ps1                 # tests + both APKs
+.\build.ps1 -Tests          # tests only
+.\build.ps1 -Install        # build, then install on the connected devices
+```
+
+`build.ps1` finds the Android Studio JDK and an installed Gradle by itself. The
+same Gradle commands work directly:
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+gradle :core:test :wear:assembleDebug :mobile:assembleDebug
+```
+
+The two APKs are written to
+`mobile/build/outputs/apk/debug/mobile-debug.apk` and
+`wear/build/outputs/apk/debug/wear-debug.apk`.
 
 ---
 
 ## Installing
 
-```powershell
-# Phone
-adb install -r mobile\build\outputs\apk\debug\mobile-debug.apk
+### Requirements
 
-# Watch (wireless debugging: Settings > Developer options > Wireless debugging)
-adb connect <WATCH_IP>:<PORT>
-adb -s <WATCH_IP>:<PORT> install -r wear\build\outputs\apk\debug\wear-debug.apk
+- A phone running **Android 11 (API 30) or later**.
+- A **Wear OS 3 or later** watch with a heart-rate sensor.
+- The watch and the phone **paired over Bluetooth** in the system settings; the
+  apps only talk through that pairing and a shared RFCOMM service, so no address
+  has to be configured anywhere.
+- For the watch, **wireless debugging** enabled temporarily to install the APK.
 
-# Required: runtime permissions on the watch
-adb -s <WATCH_IP>:<PORT> shell pm grant com.bodybattery.wear android.permission.health.READ_HEART_RATE
-adb -s <WATCH_IP>:<PORT> shell pm grant com.bodybattery.wear android.permission.BODY_SENSORS
-adb -s <WATCH_IP>:<PORT> shell pm grant com.bodybattery.wear android.permission.ACTIVITY_RECOGNITION
-adb -s <WATCH_IP>:<PORT> shell pm grant com.bodybattery.wear android.permission.POST_NOTIFICATIONS
-adb -s <WATCH_IP>:<PORT> shell pm grant com.bodybattery.wear android.permission.BLUETOOTH_CONNECT
-adb -s <WATCH_IP>:<PORT> shell pm grant com.bodybattery.wear android.permission.BLUETOOTH_SCAN
+### Phone
+
+Linux / macOS:
+
+```sh
+adb devices -l
+adb -s <PHONE_SERIAL> install -r mobile/build/outputs/apk/debug/mobile-debug.apk
 ```
 
-`build.ps1 -Install` does all of that. Turn wireless debugging off once the
-installation is done, and do not use it on a shared or public network.
+Windows (PowerShell):
+
+```powershell
+adb devices -l
+adb -s <PHONE_SERIAL> install -r mobile\build\outputs\apk\debug\mobile-debug.apk
+```
+
+### Watch, over wireless debugging
+
+1. On the watch, open **Settings → System → Developer options → Wireless
+   debugging** and enable it.
+2. Tap **Pair device with pairing code** and keep the IP address, the pairing
+   port and the six-digit code it shows.
+3. Pair and connect from the computer (the pairing port and the debugging port
+   are different):
+
+```sh
+adb pair <WATCH_IP>:<PAIR_PORT>        # type the six-digit code when asked
+adb connect <WATCH_IP>:<DEBUG_PORT>    # the port shown on the Wireless debugging screen
+adb devices -l
+```
+
+4. Install the watch APK and grant the runtime permissions it needs:
+
+```sh
+adb -s <WATCH_IP>:<DEBUG_PORT> install -r wear/build/outputs/apk/debug/wear-debug.apk
+for p in android.permission.BODY_SENSORS \
+         android.permission.health.READ_HEART_RATE \
+         android.permission.POST_NOTIFICATIONS \
+         android.permission.BLUETOOTH_CONNECT \
+         android.permission.BLUETOOTH_SCAN; do
+  adb -s <WATCH_IP>:<DEBUG_PORT> shell pm grant com.bodybattery.wear "$p"
+done
+```
+
+Windows (PowerShell):
+
+```powershell
+adb pair <WATCH_IP>:<PAIR_PORT>
+adb connect <WATCH_IP>:<DEBUG_PORT>
+adb -s <WATCH_IP>:<DEBUG_PORT> install -r wear\build\outputs\apk\debug\wear-debug.apk
+$permissions = @(
+    "android.permission.BODY_SENSORS",
+    "android.permission.health.READ_HEART_RATE",
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.BLUETOOTH_CONNECT",
+    "android.permission.BLUETOOTH_SCAN"
+)
+foreach ($permission in $permissions) {
+    adb -s <WATCH_IP>:<DEBUG_PORT> shell pm grant com.bodybattery.wear $permission
+}
+```
+
+The wireless-debugging port changes every time it is re-enabled: reconnect with
+the new port. Turn wireless debugging off once the installation is done, and do
+not use it on a shared or public network. Never run `adb tcpip`.
+
+`build.ps1 -Install` installs both APKs and grants the watch's Health Services
+permissions once both devices appear in `adb devices`; the app asks for the
+remaining runtime permissions when it first opens.
 
 `install -r` keeps the app data only if the APK is signed with the same key as the
 installed one. A debug build made on another machine has a different key: back up
@@ -368,12 +451,15 @@ the journal and the state first, uninstall, install, then restore.
 
 ### Using it
 
+
 1. **Phone**: open *Body Battery*, accept notifications.
 2. **Watch**: open *Body Battery*, accept the permissions. Collection starts by
    itself; the button stops it or restarts it.
 3. Within about 30 s the percentage appears on both sides.
 
-The services do not start by themselves after an installation: open each app once.
+The services do not start by themselves after an installation: open each app
+once.
+
 ### First connection and changing devices
 
 Each side pins the first device that answers it: the phone remembers the watch
@@ -409,7 +495,7 @@ The **heart** parameters are not all in that list: max and resting heart rate co
 from the profile (`Preferences.settings()`), so from Settings if the person
 enters them, otherwise from auto-calibration.
 
-After a change, `.\build.ps1 -Tests` replays the 35 behaviour tests: the gauge
+After a change, `.\build.ps1 -Tests` replays the 49 behaviour tests: the gauge
 rises at night, falls during the day, does not saturate, does not drift, tells a
 good night from a bad one, copes with sparse readings, and works with no
 calibration at all.
