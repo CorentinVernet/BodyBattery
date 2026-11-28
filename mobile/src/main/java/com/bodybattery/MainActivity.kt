@@ -10,7 +10,6 @@ import android.os.Looper
 import android.view.View
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.Toolbar
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -18,6 +17,7 @@ import com.bodybattery.core.BatteryState
 import com.bodybattery.core.Phase
 import com.bodybattery.ui.BatteryView
 import com.bodybattery.ui.SettingsActivity
+import com.bodybattery.ui.ThemeSupport
 import com.bodybattery.Preferences
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import java.text.SimpleDateFormat
@@ -49,6 +49,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvTrend: TextView
 
     private lateinit var prefs: Preferences
+
+    /** Theme the current view was built with, to rebuild it when it changes. */
+    private var themeAtCreate: Preferences.Theme? = null
     private val formatHeure = SimpleDateFormat("HH:mm", Locale.FRANCE)
     private val handler = Handler(Looper.getMainLooper())
 
@@ -64,7 +67,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         prefs = Preferences(this)
-        appliquerTheme()
+        themeAtCreate = prefs.theme
+        ThemeSupport.applyStyle(this, prefs.theme)
+        ThemeSupport.applyNightMode(prefs.theme)
 
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -102,10 +107,15 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // The theme may have changed in settings: re-apply the battery colours,
-        // which are read at draw time.
+        // The palette is chosen when the view is created. Dark and AMOLED share
+        // the same night mode, so a change made in Settings does not recreate
+        // this screen by itself: do it here, or the old surfaces stay visible.
+        if (prefs.theme != themeAtCreate) {
+            recreate()
+            return
+        }
+        // The battery colours are read at draw time.
         if (::battery.isInitialized) battery.invalidate()
-        appliquerTheme()
         SharedState.addListener(auditeur)
         SharedState.refresh()
         afficher(SharedState.state)
@@ -117,17 +127,6 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         SharedState.removeListener(auditeur)
         handler.removeCallbacks(rafraichisseur)
-    }
-
-    private fun appliquerTheme() {
-        val mode = when (prefs.theme) {
-            Preferences.Theme.SYSTEM -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-            Preferences.Theme.DARK -> AppCompatDelegate.MODE_NIGHT_YES
-            Preferences.Theme.LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
-        }
-        if (AppCompatDelegate.getDefaultNightMode() != mode) {
-            AppCompatDelegate.setDefaultNightMode(mode)
-        }
     }
 
     private fun startService() {

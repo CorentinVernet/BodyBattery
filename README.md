@@ -269,7 +269,8 @@ one batch when the phone answers again.
 - A **drawn battery** (body, positive terminal, proportional fill) with the
   percentage **inside**, on the phone and on the watch;
 - colour by level; **purple during sleep**;
-- **dark / light / automatic theme** in Settings;
+- **dark / light / AMOLED / automatic theme** in Settings; AMOLED paints every
+  surface pure black, so an OLED panel switches those pixels off;
 - a **language picker** (system, French, English);
 - the watch stays deliberately minimal: battery, state, one button.
 

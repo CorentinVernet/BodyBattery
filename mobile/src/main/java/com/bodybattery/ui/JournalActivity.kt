@@ -25,7 +25,10 @@ class JournalActivity : AppCompatActivity() {
     private var raw = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        Preferences(this).let { Preferences.applyLanguage(it.language) }
+        val prefs = Preferences(this)
+        Preferences.applyLanguage(prefs.language)
+        ThemeSupport.applyStyle(this, prefs.theme)
+        ThemeSupport.applyNightMode(prefs.theme)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_journal)
 

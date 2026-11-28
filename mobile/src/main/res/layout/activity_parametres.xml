@@ -308,6 +308,14 @@
                             android:paddingVertical="6dp"
                             android:text="@string/theme_light"
                             android:textColor="?attr/colorOnSurface" />
+
+                        <RadioButton
+                            android:id="@+id/theme_amoled"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:paddingVertical="6dp"
+                            android:text="@string/theme_amoled"
+                            android:textColor="?attr/colorOnSurface" />
                     </RadioGroup>
 
                     <com.google.android.material.materialswitch.MaterialSwitch

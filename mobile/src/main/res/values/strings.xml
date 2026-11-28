@@ -54,6 +54,7 @@
     <string name="theme_system">Follow the phone</string>
     <string name="theme_dark">Dark</string>
     <string name="theme_light">Light</string>
+    <string name="theme_amoled">AMOLED (pure black)</string>
     <string name="technical_details">Show technical details</string>
     <string name="technical_details_desc">Heart rate, HRV, strain and the channel in use</string>
     <string name="about">About</string>

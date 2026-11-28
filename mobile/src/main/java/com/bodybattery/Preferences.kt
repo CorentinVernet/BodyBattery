@@ -50,6 +50,7 @@ class Preferences(context: Context) {
         get() = when (prefs.getString(KEY_THEME, Theme.SYSTEM.name)) {
             Theme.DARK.name, LEGACY_THEME_DARK -> Theme.DARK
             Theme.LIGHT.name, LEGACY_THEME_LIGHT -> Theme.LIGHT
+            Theme.AMOLED.name -> Theme.AMOLED
             else -> Theme.SYSTEM
         }
         set(value) = prefs.edit { putString(KEY_THEME, value.name) }
@@ -76,7 +77,7 @@ class Preferences(context: Context) {
         }
         set(value) = prefs.edit { putString(KEY_LANGUAGE, value.name) }
 
-    enum class Theme { SYSTEM, DARK, LIGHT }
+    enum class Theme { SYSTEM, DARK, LIGHT, AMOLED }
 
     enum class Language { SYSTEM, FRENCH, ENGLISH }
 

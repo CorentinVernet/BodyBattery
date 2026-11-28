@@ -19,6 +19,15 @@
     <color name="background_light">#F6F8FA</color>
     <color name="surface_light">#FFFFFF</color>
 
+    <!--
+      AMOLED: pure black. On an OLED panel those pixels are genuinely off, which
+      is the whole point of the variant. Surfaces that need to stay visible
+      (cards, chip tracks) use the near-black shade, never a grey.
+    -->
+    <color name="amoled_black">#000000</color>
+    <color name="amoled_surface_variant">#0A0A0A</color>
+    <color name="amoled_outline">#1E1E1E</color>
+
     <!-- Text -->
     <color name="text_dark">#E8EEF2</color>
     <color name="text_secondary_dark">#9FB0BC</color>

@@ -55,6 +55,7 @@
     <string name="theme_system">Suivre le téléphone</string>
     <string name="theme_dark">Sombre</string>
     <string name="theme_light">Clair</string>
+    <string name="theme_amoled">AMOLED (noir absolu)</string>
     <string name="technical_details">Afficher les détails techniques</string>
     <string name="technical_details_desc">Fréquence cardiaque, VFC, contrainte et canal utilisé</string>
     <string name="about">À propos</string>

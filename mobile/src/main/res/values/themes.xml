@@ -21,4 +21,41 @@
         <item name="colorOnSurfaceVariant">@color/text_secondary_light</item>
         <item name="android:colorBackground">@color/background_light</item>
     </style>
+
+    <!--
+      AMOLED variant: the same roles as the dark theme, but every surface is
+      pure black so the panel switches those pixels off. It is a separate style
+      rather than a third night mode because AppCompat only has day/night;
+      activities select it with `setTheme` before `super.onCreate`.
+    -->
+    <style name="Theme.BodyBattery.Amoled" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/amoled_black</item>
+        <item name="android:statusBarColor">@color/amoled_black</item>
+        <item name="android:navigationBarColor">@color/amoled_black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="colorPrimary">@color/level_high</item>
+        <item name="colorOnPrimary">#06210B</item>
+        <item name="colorPrimaryContainer">#0C2410</item>
+        <item name="colorOnPrimaryContainer">#B8F0B8</item>
+        <item name="colorSecondary">@color/level_sleep</item>
+        <item name="colorSurface">@color/amoled_black</item>
+        <item name="colorOnSurface">@color/text_dark</item>
+        <item name="colorSurfaceVariant">@color/amoled_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/text_secondary_dark</item>
+        <!--
+          Material 3 derives card and elevated surfaces from the container
+          roles, not from colorSurface: leaving them at the dark baseline would
+          paint grey blocks (#36343B) on the black.
+        -->
+        <item name="colorSurfaceContainerLowest">@color/amoled_black</item>
+        <item name="colorSurfaceContainerLow">@color/amoled_black</item>
+        <item name="colorSurfaceContainer">@color/amoled_black</item>
+        <item name="colorSurfaceContainerHigh">@color/amoled_black</item>
+        <item name="colorSurfaceContainerHighest">@color/amoled_black</item>
+        <item name="colorSurfaceBright">@color/amoled_black</item>
+        <item name="colorSurfaceDim">@color/amoled_black</item>
+        <item name="colorOutline">@color/amoled_outline</item>
+        <item name="colorOutlineVariant">@color/amoled_outline</item>
+        <item name="android:colorBackground">@color/amoled_black</item>
+    </style>
 </resources>

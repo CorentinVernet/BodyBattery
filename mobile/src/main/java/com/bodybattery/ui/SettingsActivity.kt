@@ -5,7 +5,6 @@ import android.os.Bundle
 import android.widget.RadioGroup
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.Toolbar
 import androidx.core.widget.doAfterTextChanged
 import com.bodybattery.Preferences
@@ -31,10 +30,11 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var prefs: Preferences
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // The theme must be applied before `super.onCreate` to avoid a flash of
-        // the wrong palette during startup.
+        // The palette must be applied before `super.onCreate` to avoid a flash
+        // of the wrong one during startup.
         prefs = Preferences(this)
-        applyTheme(prefs.theme)
+        ThemeSupport.applyStyle(this, prefs.theme)
+        ThemeSupport.applyNightMode(prefs.theme)
 
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_parametres)
@@ -161,16 +161,20 @@ class SettingsActivity : AppCompatActivity() {
             Preferences.Theme.SYSTEM -> group.check(R.id.theme_system)
             Preferences.Theme.DARK -> group.check(R.id.theme_dark)
             Preferences.Theme.LIGHT -> group.check(R.id.theme_light)
+            Preferences.Theme.AMOLED -> group.check(R.id.theme_amoled)
         }
         group.setOnCheckedChangeListener { _, id ->
             val choice = when (id) {
                 R.id.theme_dark -> Preferences.Theme.DARK
                 R.id.theme_light -> Preferences.Theme.LIGHT
+                R.id.theme_amoled -> Preferences.Theme.AMOLED
                 else -> Preferences.Theme.SYSTEM
             }
             if (choice != prefs.theme) {
                 prefs.theme = choice
-                applyTheme(choice)
+                // Dark and AMOLED share the night mode, so AppCompat does not
+                // rebuild the screen by itself in that case.
+                if (!ThemeSupport.applyNightMode(choice)) recreate()
             }
         }
 
@@ -222,17 +226,6 @@ class SettingsActivity : AppCompatActivity() {
     private fun configureJournal() {
         findViewById<android.view.View>(R.id.carte_journal).setOnClickListener {
             startActivity(android.content.Intent(this, JournalActivity::class.java))
-        }
-    }
-
-    private fun applyTheme(theme: Preferences.Theme) {
-        val mode = when (theme) {
-            Preferences.Theme.SYSTEM -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-            Preferences.Theme.DARK -> AppCompatDelegate.MODE_NIGHT_YES
-            Preferences.Theme.LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
-        }
-        if (AppCompatDelegate.getDefaultNightMode() != mode) {
-            AppCompatDelegate.setDefaultNightMode(mode)
         }
     }
 
