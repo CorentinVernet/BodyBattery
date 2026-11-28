@@ -42,6 +42,23 @@ object BluetoothLine {
     /** Longest RR series kept; longer ones are truncated. */
     const val MAX_RR_VALUES: Int = 100
 
+    /** Plausible RR interval, in milliseconds: outside, the value is dropped. */
+    const val MIN_RR_MS: Double = 250.0
+    const val MAX_RR_MS: Double = 2_000.0
+
+    /** Plausible reading window, in seconds; outside, the default is used. */
+    const val MAX_DURATION_S: Double = 3_600.0
+    const val DEFAULT_DURATION_S: Double = 10.0
+
+    /** Plausible step count for one reading. */
+    const val MAX_STEPS: Int = 100_000
+
+    /** Largest clock skew tolerated between watch and phone, in milliseconds. */
+    const val MAX_CLOCK_SKEW_MS: Long = 10 * 60_000L
+
+    /** Oldest watch timestamp still accepted; older readings are re-stamped. */
+    const val MAX_READING_AGE_MS: Long = 14L * 24 * 60 * 60_000L
+
     /**
      * Reads one line, bounded to [limit] bytes.
      *
@@ -76,7 +93,7 @@ object BluetoothLine {
      * are clamped rather than rejected, so a slightly odd sensor value still
      * counts.
      */
-    fun parseReadingLine(line: String): Reading? {
+    fun parseReadingLine(line: String, nowMs: Long = System.currentTimeMillis()): Reading? {
         val trimmed = line.trim()
         if (!trimmed.startsWith("{")) return null
         val parsed = try {
@@ -86,19 +103,45 @@ object BluetoothLine {
         } catch (_: OutOfMemoryError) {
             null
         } ?: return null
-        return sanitize(parsed)
+        return sanitize(parsed, nowMs)
     }
 
-    /** Clamps a parsed reading to the ranges the model accepts. */
-    fun sanitize(reading: Reading): Reading = reading.copy(
-        heartRate = clampFinite(reading.heartRate, MAX_HEART_RATE),
-        activity = clampFinite(reading.activity, MAX_ACTIVITY),
-        rr = if (reading.rr.size > MAX_RR_VALUES) {
-            reading.rr.take(MAX_RR_VALUES)
+    /**
+     * Brings a parsed reading into the ranges the model and the protocol accept.
+     *
+     * Out-of-range numbers are clamped or replaced rather than rejected: a
+     * sensor that briefly reports nonsense must not cost the whole reading.
+     * A watch clock that is implausible is replaced by the phone clock, which is
+     * the engine's time base anyway; batches replayed after a disconnection stay
+     * valid as long as they are less than [MAX_READING_AGE_MS] old.
+     */
+    fun sanitize(reading: Reading, nowMs: Long = System.currentTimeMillis()): Reading {
+        val rr = reading.rr
+            .filter { it.isFinite() && it >= MIN_RR_MS && it <= MAX_RR_MS }
+            .take(MAX_RR_VALUES)
+        val duration = if (reading.durationS.isFinite() &&
+            reading.durationS >= 0.0 && reading.durationS <= MAX_DURATION_S
+        ) {
+            reading.durationS
         } else {
-            reading.rr
-        },
-    )
+            DEFAULT_DURATION_S
+        }
+        val watchTime = if (reading.watchTimeMs >= nowMs - MAX_READING_AGE_MS &&
+            reading.watchTimeMs <= nowMs + MAX_CLOCK_SKEW_MS
+        ) {
+            reading.watchTimeMs
+        } else {
+            nowMs
+        }
+        return reading.copy(
+            watchTimeMs = watchTime,
+            heartRate = clampFinite(reading.heartRate, MAX_HEART_RATE),
+            activity = clampFinite(reading.activity, MAX_ACTIVITY),
+            rr = rr,
+            steps = reading.steps.coerceIn(0, MAX_STEPS),
+            durationS = duration,
+        )
+    }
 
     /** A non-finite value is not usable and falls back to zero. */
     private fun clampFinite(value: Double, max: Double): Double =

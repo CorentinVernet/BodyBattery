@@ -17,12 +17,18 @@ class BluetoothLineTest {
     private fun stream(vararg lines: String): ByteArrayInputStream =
         ByteArrayInputStream(lines.joinToString("").toByteArray(Charsets.UTF_8))
 
+    /** A fixed phone clock, so the timestamp tests are deterministic. */
+    private val now = 1_700_000_000_000L
+
     private fun readingLine(
         heartRate: Double = 62.0,
         activity: Double = 0.03,
         rr: String = "[]",
-    ): String = """{"v":1,"t":1,"heartRate":$heartRate,"act":$activity,""" +
-        """"steps":0,"duration":30.0,"worn":true,"rr":$rr,"seq":1}"""
+        duration: Double = 30.0,
+        steps: Int = 0,
+        watchTimeMs: Long = 1L,
+    ): String = """{"v":1,"t":$watchTimeMs,"heartRate":$heartRate,"act":$activity,""" +
+        """"steps":$steps,"duration":$duration,"worn":true,"rr":$rr,"seq":1}"""
 
     @Test
     fun `a normal line is read, then end of stream`() {
@@ -99,6 +105,81 @@ class BluetoothLineTest {
     }
 
     @Test
+    fun `rr values outside 250-2000 ms are dropped`() {
+        val values = listOf(0, 100, 249, 250, 800, 1999, 2000, 2001, 5000)
+            .joinToString(",")
+        val reading = assertNotNull(
+            BluetoothLine.parseReadingLine(readingLine(rr = "[$values]"), now),
+        )
+        assertEquals(listOf(250.0, 800.0, 1999.0, 2000.0), reading.rr)
+    }
+
+    @Test
+    fun `duration outside 0-3600 seconds falls back to ten`() {
+        assertEquals(
+            10.0,
+            assertNotNull(
+                BluetoothLine.parseReadingLine(readingLine(duration = 9_999.0), now),
+            ).durationS,
+        )
+        assertEquals(
+            10.0,
+            assertNotNull(
+                BluetoothLine.parseReadingLine(readingLine(duration = -5.0), now),
+            ).durationS,
+        )
+        assertEquals(
+            120.0,
+            assertNotNull(
+                BluetoothLine.parseReadingLine(readingLine(duration = 120.0), now),
+            ).durationS,
+        )
+    }
+
+    @Test
+    fun `steps are clamped to the plausible range`() {
+        assertEquals(
+            0,
+            assertNotNull(BluetoothLine.parseReadingLine(readingLine(steps = -10), now)).steps,
+        )
+        assertEquals(
+            BluetoothLine.MAX_STEPS,
+            assertNotNull(
+                BluetoothLine.parseReadingLine(readingLine(steps = 999_999), now),
+            ).steps,
+        )
+    }
+
+    @Test
+    fun `an implausible watch clock is replaced by the phone clock`() {
+        val yesterday = now - 24 * 3_600_000L
+        assertEquals(
+            yesterday,
+            assertNotNull(
+                BluetoothLine.parseReadingLine(readingLine(watchTimeMs = yesterday), now),
+            ).watchTimeMs,
+        )
+        assertEquals(
+            now,
+            assertNotNull(
+                BluetoothLine.parseReadingLine(
+                    readingLine(watchTimeMs = now - 15L * 24 * 3_600_000L),
+                    now,
+                ),
+            ).watchTimeMs,
+        )
+        assertEquals(
+            now,
+            assertNotNull(
+                BluetoothLine.parseReadingLine(
+                    readingLine(watchTimeMs = now + 11 * 60_000L),
+                    now,
+                ),
+            ).watchTimeMs,
+        )
+    }
+
+    @Test
     fun `a full batch of two hundred readings is accepted`() {
         val readings = List(200) { index ->
             Reading(
@@ -116,10 +197,11 @@ class BluetoothLineTest {
         }.joinToString("")
 
         val input = ByteArrayInputStream(payload.toByteArray(Charsets.UTF_8))
+        val phoneClock = readings.last().watchTimeMs + 60_000L
         val parsed = ArrayList<Reading>(200)
         repeat(200) {
             val line = assertNotNull(BluetoothLine.readBoundedLine(input))
-            parsed.add(assertNotNull(BluetoothLine.parseReadingLine(line)))
+            parsed.add(assertNotNull(BluetoothLine.parseReadingLine(line, phoneClock)))
         }
         assertNull(BluetoothLine.readBoundedLine(input), "the batch must end after 200 lines")
 
