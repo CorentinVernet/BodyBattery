@@ -8,6 +8,7 @@ build/
 local.properties
 *.iml
 .idea/
+.vscode/
 .cxx/
 captures/
 .externalNativeBuild/
