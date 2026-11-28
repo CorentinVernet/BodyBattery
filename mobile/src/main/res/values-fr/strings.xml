@@ -88,6 +88,10 @@
     <string name="journal_raw">Brut</string>
     <string name="journal_empty">Rien d\'enregistré pour l\'instant. Laisse l\'app tourner un moment.</string>
     <string name="journal_share">Partager</string>
+    <string name="journal_share_confirm_title">Partager des données de santé ?</string>
+    <string name="journal_share_confirm_message">Le journal contient des mesures de fréquence cardiaque et d\'activité horodatées. Ne le partage qu\'avec une personne de confiance.</string>
+    <string name="journal_share_confirm_action">Partager</string>
+    <string name="cancel">Annuler</string>
     <string name="journal_clear">Effacer</string>
     <string name="journal_open">Ouvrir le journal</string>
     <string name="journal_open_desc">Ce que l\'app a fait, en clair ou en version brute</string>

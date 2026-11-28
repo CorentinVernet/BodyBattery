@@ -87,6 +87,10 @@
     <string name="journal_raw">Raw</string>
     <string name="journal_empty">Nothing recorded yet. Leave the app running for a while.</string>
     <string name="journal_share">Share</string>
+    <string name="journal_share_confirm_title">Share health data?</string>
+    <string name="journal_share_confirm_message">The journal contains timestamped heart-rate and activity measurements. Share it only with someone you trust.</string>
+    <string name="journal_share_confirm_action">Share</string>
+    <string name="cancel">Cancel</string>
     <string name="journal_clear">Clear</string>
     <string name="journal_open">Open the journal</string>
     <string name="journal_open_desc">What the app did, in plain words or as raw log</string>

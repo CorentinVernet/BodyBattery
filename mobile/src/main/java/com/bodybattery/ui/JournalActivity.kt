@@ -9,6 +9,7 @@ import androidx.appcompat.widget.Toolbar
 import com.bodybattery.Journal
 import com.bodybattery.Preferences
 import com.bodybattery.R
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 
@@ -69,6 +70,19 @@ class JournalActivity : AppCompatActivity() {
     }
 
     private fun share() {
+        // The journal holds timestamped health measurements: ask before sending
+        // it out of the app, where any chosen target could keep a copy.
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.journal_share_confirm_title)
+            .setMessage(R.string.journal_share_confirm_message)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.journal_share_confirm_action) { _, _ ->
+                startShare()
+            }
+            .show()
+    }
+
+    private fun startShare() {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, getString(R.string.journal_title))

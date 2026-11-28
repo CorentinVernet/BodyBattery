@@ -77,7 +77,8 @@ object Journal {
             while (entries.size > MAX_ENTRIES) entries.removeFirst()
             persistLocked()
         }
-        Log.i("Journal", entry.raw)
+        // The raw line carries heart rate and activity: debug builds only.
+        if (BuildConfig.DEBUG) Log.i("Journal", entry.raw)
     }
 
     /** Events, oldest first, formatted for the plain view. */

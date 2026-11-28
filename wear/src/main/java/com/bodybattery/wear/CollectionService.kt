@@ -197,12 +197,15 @@ class CollectionService : Service() {
             Log.d(TAG, "empty window: no burst, heart rate or steps received")
             return
         }
-        Log.d(
-            TAG,
-            "window: heartRate=%.1f act=%.3f steps=%d".format(
-                reading.heartRate, reading.activity, reading.steps,
-            ),
-        )
+        // Health values: debug builds only.
+        if (BuildConfig.DEBUG) {
+            Log.d(
+                TAG,
+                "window: heartRate=%.1f act=%.3f steps=%d".format(
+                    reading.heartRate, reading.activity, reading.steps,
+                ),
+            )
+        }
 
         synchronized(queue) {
             queue.addLast(reading)

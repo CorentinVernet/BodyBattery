@@ -6,6 +6,11 @@ android {
     namespace = "com.bodybattery.wear"
     compileSdk = 36
 
+    buildFeatures {
+        // BuildConfig.DEBUG gates every log that can carry health values.
+        buildConfig = true
+    }
+
     defaultConfig {
         applicationId = "com.bodybattery.wear"
         minSdk = 30
