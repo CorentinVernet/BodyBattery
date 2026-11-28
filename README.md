@@ -374,6 +374,17 @@ the journal and the state first, uninstall, install, then restore.
 3. Within about 30 s the percentage appears on both sides.
 
 The services do not start by themselves after an installation: open each app once.
+### First connection and changing devices
+
+Each side pins the first device that answers it: the phone remembers the watch
+after its first valid reading, and the watch remembers the phone after its first
+valid state reply. From then on each side only talks to that device, so another
+paired accessory cannot send readings.
+
+To move to another watch or phone, clear the pairing on the side that keeps the
+old address: **Forget the watch** in the phone settings and **Forget the phone**
+on the watch screen. The next valid exchange pins the new device.
+
 `diagnostic.ps1` (PowerShell) and `diagnostic.sh` (Git Bash) show device state
 and the useful logs.
 

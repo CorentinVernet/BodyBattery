@@ -106,4 +106,11 @@
     <string name="reliability">Reliability</string>
     <string name="battery_exemption">Allow background running</string>
     <string name="battery_exemption_desc">Android may stop the background service to save power, and the watch link then goes silent. Exempting Body Battery from battery optimisation keeps it running overnight.</string>
+
+    <!-- Paired watch -->
+    <string name="pairing">Paired watch</string>
+    <string name="pairing_desc">The first watch that sends a reading is remembered, and only it is accepted afterwards. Forget it to use another watch.</string>
+    <string name="forget_watch">Forget the watch</string>
+    <string name="forget_watch_done">Watch forgotten</string>
+    <string name="journal_other_device">Another paired device was refused</string>
 </resources>

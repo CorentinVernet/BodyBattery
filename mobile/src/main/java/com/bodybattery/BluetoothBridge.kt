@@ -36,6 +36,7 @@ import java.util.concurrent.atomic.AtomicLong
  */
 class BluetoothBridge(
     private val context: Context,
+    private val pairing: Pairing,
     private val onReading: (Reading) -> Unit,
     private val stateJson: () -> String,
 ) {
@@ -113,6 +114,21 @@ class BluetoothBridge(
                     Journal.log(
                         context.getString(R.string.journal_error, "not bonded"),
                         "RFCOMM session refused: the peer is not bonded",
+                    )
+                    closeQuietly(socket)
+                    continue
+                }
+                val pinned = pairing.watchAddress
+                val candidate = try {
+                    socket.remoteDevice?.address
+                } catch (_: Exception) {
+                    null
+                }
+                if (pinned != null && candidate != pinned) {
+                    Log.w(TAG, "refused a session from another bonded device")
+                    Journal.log(
+                        context.getString(R.string.journal_other_device),
+                        "RFCOMM session refused: not the paired watch",
                     )
                     closeQuietly(socket)
                     continue
@@ -214,6 +230,15 @@ class BluetoothBridge(
                     continue
                 }
                 onReading(reading)
+                // The first valid reading binds this phone to this watch.
+                if (pairing.watchAddress == null) {
+                    val address = try {
+                        socket.remoteDevice?.address
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (address != null) pairing.watchAddress = address
+                }
                 readingCount++
                 if (readingCount % 10 == 1) {
                     Log.i(TAG, "reading # received over Bluetooth")

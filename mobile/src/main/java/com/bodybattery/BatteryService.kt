@@ -95,6 +95,7 @@ class BatteryService : Service() {
         )
         bridge = BluetoothBridge(
             context = this,
+            pairing = Pairing(this),
             onReading = { reading ->
                 val before = SharedState.state
                 SharedState.onReading(reading, System.currentTimeMillis())

@@ -17,4 +17,6 @@
     <string name="watch_not_worn">Montre non portée : la fréquence cardiaque n\'est pas mesurable. La jauge suit le mouvement seul.</string>
     <string name="permissions_denied">Permissions refusées : %1$s</string>
     <string name="channel_name">Body Battery — mesure</string>
+    <string name="forget_phone">Oublier le téléphone</string>
+    <string name="phone_forgotten">Téléphone oublié</string>
 </resources>

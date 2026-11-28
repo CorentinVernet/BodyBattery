@@ -35,7 +35,7 @@ import java.util.UUID
  * exponentially up to [MAX_BACKOFF_MS]. Readings are never lost: they stay on
  * disk meanwhile.
  */
-class BluetoothChannel(private val context: Context) {
+class BluetoothChannel(private val context: Context, private val pairing: WatchPairing) {
 
     private val uuid: UUID = UUID.fromString(Protocol.BLUETOOTH_UUID)
 
@@ -55,6 +55,14 @@ class BluetoothChannel(private val context: Context) {
     /** True when a socket is currently open. */
     val connected: Boolean
         get() = socket?.isConnected == true
+
+    /** Address of the phone currently connected, or null. Never logged. */
+    val remoteAddress: String?
+        get() = try {
+            socket?.remoteDevice?.address
+        } catch (_: Exception) {
+            null
+        }
 
     /** Short state for the watch screen, when the link is in trouble. */
     fun status(): String {
@@ -151,6 +159,12 @@ class BluetoothChannel(private val context: Context) {
         } ?: return emptyList()
 
         val list = bonded.toList()
+        val pinned = pairing.phoneAddress
+        if (pinned != null) {
+            // Once a phone is known, only it is contacted: never fall back to
+            // another paired device.
+            return list.filter { it.address == pinned }
+        }
         val good = list.firstOrNull { it.address == lastGoodAddress } ?: return list
         return listOf(good) + list.filter { it != good }
     }

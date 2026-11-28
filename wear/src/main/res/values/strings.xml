@@ -17,4 +17,6 @@
     <string name="watch_not_worn">Watch not worn: heart rate cannot be measured. The gauge follows movement only.</string>
     <string name="permissions_denied">Permissions denied: %1$s</string>
     <string name="channel_name">Body Battery — measuring</string>
+    <string name="forget_phone">Forget the phone</string>
+    <string name="phone_forgotten">Phone forgotten</string>
 </resources>

@@ -34,8 +34,11 @@ class CollectionService : Service() {
     private lateinit var sensors: Sensors
     private lateinit var executor: java.util.concurrent.ScheduledExecutorService
 
+    /** Remembers which phone answered, so the watch only talks to it. */
+    private val pairing by lazy { WatchPairing(this) }
+
     /** Bluetooth socket to the phone. */
-    private val bluetooth by lazy { BluetoothChannel(this) }
+    private val bluetooth by lazy { BluetoothChannel(this, pairing) }
 
     // --- accumulators for the window in progress ---
     private val lock = Any()
@@ -231,7 +234,14 @@ class CollectionService : Service() {
             }
             sent++
             lastSuccessMs = System.currentTimeMillis()
-            stateFromJson(answer)?.let { WatchState.majEtat(it) }
+            val state = stateFromJson(answer)
+            if (state != null) {
+                WatchState.majEtat(state)
+                // The first valid state reply binds this watch to this phone.
+                if (pairing.phoneAddress == null) {
+                    bluetooth.remoteAddress?.let { pairing.phoneAddress = it }
+                }
+            }
         }
         // Everything from the first failure stays queued for the next tick.
         if (unsent.isNotEmpty()) {

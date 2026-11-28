@@ -107,4 +107,11 @@
     <string name="reliability">Fiabilité</string>
     <string name="battery_exemption">Autoriser l\'exécution en arrière-plan</string>
     <string name="battery_exemption_desc">Android peut arrêter le service d\'arrière-plan pour économiser la batterie, et la liaison avec la montre devient alors silencieuse. Exempter Body Battery de l\'optimisation de batterie le maintient actif toute la nuit.</string>
+
+    <!-- Paired watch -->
+    <string name="pairing">Montre appairée</string>
+    <string name="pairing_desc">La première montre qui envoie une mesure est mémorisée, et seule elle est acceptée ensuite. Oublie-la pour utiliser une autre montre.</string>
+    <string name="forget_watch">Oublier la montre</string>
+    <string name="forget_watch_done">Montre oubliée</string>
+    <string name="journal_other_device">Un autre appareil appairé a été refusé</string>
 </resources>

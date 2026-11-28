@@ -8,6 +8,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.core.widget.doAfterTextChanged
 import com.bodybattery.KeepAliveReceiver
+import com.bodybattery.Pairing
 import com.bodybattery.Preferences
 import com.bodybattery.R
 import com.bodybattery.SharedState
@@ -228,6 +229,10 @@ class SettingsActivity : AppCompatActivity() {
     private fun configureReliability() {
         findViewById<MaterialButton>(R.id.bouton_exemption).setOnClickListener {
             KeepAliveReceiver.requestExemption(this)
+        }
+        findViewById<MaterialButton>(R.id.bouton_oubli_montre).setOnClickListener {
+            Pairing(this).forgetWatch()
+            Toast.makeText(this, R.string.forget_watch_done, Toast.LENGTH_SHORT).show()
         }
     }
 

@@ -47,6 +47,11 @@ class WatchActivity : AppCompatActivity() {
         button = findViewById(R.id.w_bouton)
 
         button.setOnClickListener { if (running) stop() else start() }
+        findViewById<Button>(R.id.w_oubli).setOnClickListener {
+            WatchPairing(this).forgetPhone()
+            WatchState.lastMessage = getString(R.string.phone_forgotten)
+            afficherEtat()
+        }
         demanderPermissions()
         afficherEtat()
     }
