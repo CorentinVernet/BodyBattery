@@ -55,3 +55,16 @@ CLAUDE.local.md
 
 # Harness session data (rollback logs, local state) — never part of the project
 .dsh/
+
+# Runtime and personal data — never commit these.
+# The journal, the persisted gauge and the watch queue contain health readings;
+# bug reports, snoop logs and heap dumps can contain device identifiers.
+*.jsonl
+body_battery_state.json
+shared_prefs/
+backups/
+bugreport*.zip
+*.btsnoop*
+*.hprof
+*_PRIVE.md
+*.private.md
