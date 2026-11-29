@@ -31,6 +31,15 @@ object Protocol {
 
     /** Key of the sequence counter included in each reading. */
     const val SEQUENCE_KEY = "seq"
+
+    /**
+     * Type marker of a night report.
+     *
+     * Readings carry no `type` field, so the format of a reading is unchanged;
+     * the watch sends one night report, once, when it detects the waking.
+     */
+    const val TYPE_SLEEP = "sleep"
+    const val KEY_TYPE = "type"
 }
 
 fun Reading.toJson(sequence: Long): String {
@@ -110,5 +119,44 @@ fun stateFromJson(text: String): ReceivedState? = try {
         tMs = o.optLong("t", 0L),
     )
 } catch (e: Exception) {
+    null
+}
+
+/**
+ * One night report, sent by the watch at waking.
+ *
+ * This is a separate message on the same line protocol: `type` tells it apart
+ * from a reading without touching the reading format.
+ */
+fun SleepReport.toJson(): String {
+    val o = JSONObject()
+    o.put(Protocol.KEY_TYPE, Protocol.TYPE_SLEEP)
+    o.put("v", Protocol.VERSION)
+    o.put("start", startMs)
+    o.put("end", endMs)
+    o.put("durationMin", durationMin)
+    o.put("quality", quality)
+    return o.toString()
+}
+
+/** Parses a night report; null when the text is not one, or is implausible. */
+fun sleepReportFromJson(text: String): SleepReport? = try {
+    val o = JSONObject(text)
+    if (o.optString(Protocol.KEY_TYPE) != Protocol.TYPE_SLEEP) {
+        null
+    } else {
+        val duration = o.optDouble("durationMin", 0.0)
+        if (!duration.isFinite() || duration < 1.0 || duration > 16.0 * 60.0) {
+            null
+        } else {
+            SleepReport(
+                startMs = o.optLong("start", 0L),
+                endMs = o.optLong("end", 0L),
+                durationMin = duration,
+                quality = o.optDouble("quality", 0.8).coerceIn(0.0, 1.0),
+            )
+        }
+    }
+} catch (_: Exception) {
     null
 }

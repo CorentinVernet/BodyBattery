@@ -39,13 +39,14 @@ after installation, with no configuration.
 .
 ├── core/        algorithm + protocol — pure Kotlin, no Android, unit-tested
 │   ├── Settings.kt              every tunable constant of the model
-│   ├── BodyBatteryEngine.kt     charge/drain integration, sleep detection, quality
+│   ├── BodyBatteryEngine.kt     charge/drain integration, night application, quality
+│   ├── SleepTracker.kt          night detection run on the watch
 │   ├── Reading.kt               the packet exchanged + the exposed state
 │   └── Protocol.kt              JSON serialisation + the Bluetooth service UUID
 ├── mobile/      phone app
 │   ├── MainActivity.kt          main screen (gauge, state, night, daily balance)
 │   ├── BatteryService.kt        foreground service, watchdog, notification
-│   ├── BluetoothBridge.kt       RFCOMM server for the watch
+│   ├── BluetoothBridge.kt       RFCOMM server (readings and night reports)
 │   ├── SharedState.kt           shared state, persisted to disk
 │   ├── Journal.kt               plain and raw journal
 │   ├── Preferences.kt           profile, theme, language
@@ -53,7 +54,7 @@ after installation, with no configuration.
 │   ├── KeepAliveReceiver.kt     restarts the service if the system kills it
 │   └── ui/                      BatteryView, SettingsActivity, JournalActivity, ThemeSupport
 └── wear/        watch app
-    ├── CollectionService.kt     cadence, on-disk queue, sending
+    ├── CollectionService.kt     cadence, night detection, on-disk queue, sending
     ├── Sensors.kt               Health Services + accelerometer bursts
     ├── BluetoothChannel.kt      RFCOMM client towards the phone
     ├── WatchActivity.kt         watch screen
@@ -95,34 +96,36 @@ level   += (recharge − drain) × duration
 - HRV and skin temperature are supported by the model but **never provided by
   Wear OS**, so they stay neutral.
 
-### How sleep is detected
+### How the night is detected
 
-Wear OS exposes neither sleep stages nor skin temperature, so sleep is inferred
-from movement and heart rate:
+Wear OS exposes neither sleep stages nor skin temperature, so the night is
+inferred from movement and heart rate. It is inferred **on the watch**, the
+device that measures it, and reported to the phone **once, at waking**, as one
+message. The phone does not guess sleep from the stream any more: it applies the
+reported night (`BodyBatteryEngine.applyNight`). That is what makes the displayed
+duration the real one, instead of the hour the streamed detection used to keep.
 
-- **calm is accumulated**, not required without interruption. A real sleeper
-  turns over every twenty minutes; a strict "no movement for 30 min" timer was
-  reset by every turn-over, so the night was reported as barely an hour. Calm
-  minutes now add up. A turn-over neither adds nor resets them; only a strong
-  movement (walking pace) resets them;
-- the heart-rate limit is **relative to the learned resting rate**
-  (`sleepHeartRateMargin` above it, never below 70 bpm). A sleeping adult's
-  heart rate is 55-70 bpm, so an absolute threshold treated a normal night as
-  "activity": the night never opened, or one sample woke it;
-- **entering sleep** needs at least 30 minutes of accumulated calm, a **recent
-  real heart-rate sample**, and a heart rate under that limit. The night starts
-  when the calm started, not when it was confirmed;
-- **waking** needs a clear signal: a strong movement, three moving readings in a
-  row, or a heart rate that stays elevated for three minutes. One turn-over or one
-  noisy optical sample no longer ends the night;
-- one off-wrist reading no longer closes the night: the availability flag flaps
-  while the optical sensor acquires its signal. Three in a row do;
-- a night longer than 16 hours is closed (watch left on a table, or a waking that
-  was missed).
+The watch-side rules (`SleepTracker`):
 
-`SleepDetectionTest` replays a real night recorded in the phone's journal (as
-relative offsets only), so these rules are checked against what actually
-happened.
+- **calm is accumulated** for the onset. A real sleeper turns over every twenty
+  minutes; a turn-over neither adds nor resets the calm, only a strong movement
+  (walking pace) resets it;
+- **entering sleep** needs 30 minutes of accumulated calm, a recent real
+  heart-rate sample, and a heart rate below the limit derived from the learned
+  resting rate (never below 70 bpm). The night starts when the calm started;
+- **waking** needs a clear signal: two strong movements in a row, three strong
+  movements within a short window, a heart rate that stays elevated for ten
+  minutes, a watch removed for twenty minutes, or the sixteen-hour cap. A
+  turn-over (activity 0.2-0.9) is not a waking;
+- at waking the watch sends the night report and keeps it on disk until the
+  phone acknowledges it.
+
+While asleep the watch keeps sampling but slows down: a burst and a send every
+five minutes instead of every three and thirty seconds.
+
+`SleepTrackerTest` replays a real recorded night through the watch detector
+(relative offsets only, no date and no clock hour). `NightReportTest` checks that
+the phone applies a reported night and records its duration.
 
 ### Sleep quality and the nightly ceiling
 
@@ -189,8 +192,9 @@ the phone on mobile data, and without Play Services. Wi-Fi, HTTP and the Data
 Layer were removed from the project.
 
 ```
-watch ──reading (JSON, one line)──> phone : RFCOMM socket
-      <──gauge state (JSON, one line)──
+watch ──reading (JSON, one line)────────────> phone : RFCOMM socket
+      ──night report (JSON, one line, once)──>
+      <──gauge state (JSON, one line)─────────
 ```
 
 - `BluetoothBridge` (phone) listens once, for the lifetime of the service, on a
@@ -206,6 +210,10 @@ watch ──reading (JSON, one line)──> phone : RFCOMM socket
   charged watch in one night.
 - Every reading is acknowledged with the current state, so the watch displays the
   same gauge as the phone.
+- A **night is one message**, sent at waking: `{ "type": "sleep", "start": ...,
+  "end": ..., "durationMin": ..., "quality": ... }`. It is a separate message, so
+  the reading format did not change; the watch keeps it on disk until the phone
+  acknowledges it.
 - When the phone is out of range, readings are **written to disk** (up to 10 000)
   and sent as soon as the link comes back, in batches of 200.
 - The JSON fields are read with defaults, so adding a field is safe; removing one
@@ -219,6 +227,8 @@ watch ──reading (JSON, one line)──> phone : RFCOMM socket
 | `BURST_DURATION_S` | 20 s | length of an accelerometer burst (10 Hz) |
 | `BURST_INTERVAL_S` | 180 s | gap between bursts while the phone answers (300 s offline) |
 | `SEND_INTERVAL_S` | 30 s | gap between sends while the phone answers (180 s offline) |
+| `BURST_INTERVAL_ASLEEP_S` | 300 s | gap between bursts while the watch detects a night |
+| `SEND_INTERVAL_ASLEEP_S` | 300 s | gap between sends while the watch detects a night |
 
 At night the watch dozes, and readings can be 9 to 36 minutes apart. The phone's
 engine is built to accept that cadence.
@@ -267,13 +277,15 @@ The first version drained the watch battery. The causes found, all fixed:
 | Watch screen | refreshed every 3 s | every 30 s |
 | Bluetooth retry | **unbounded `connect()`** on every send | bounded 8 s, exponential back-off to 10 min |
 | Pending queue | whole file rewritten on every send | at most every 5 min |
+| Night data | a sleep state streamed all night | **one report at waking**, sampling slowed to 5 min while asleep |
 
 The accelerometer was by far the most expensive part: moving it to bursts cuts
 its consumption by more than 70×. The settings live in `CollectionService.kt`:
 
 - `BURST_DURATION_S = 20` — length of a burst;
 - `BURST_INTERVAL_S = 180` — gap between two bursts;
-- `SEND_INTERVAL_S = 30` — gap between two sends.
+- `SEND_INTERVAL_S = 30` — gap between two sends;
+- `SEND_INTERVAL_ASLEEP_S = 300` — gap while the watch detects a night.
 
 A line of a few dozen bytes over an already-open Bluetooth socket costs far less
 than a sensor: the sensor is what had to be spaced out, not the send. To cut
@@ -495,7 +507,7 @@ The **heart** parameters are not all in that list: max and resting heart rate co
 from the profile (`Preferences.settings()`), so from Settings if the person
 enters them, otherwise from auto-calibration.
 
-After a change, `.\build.ps1 -Tests` replays the 49 behaviour tests: the gauge
+After a change, `.\build.ps1 -Tests` replays the 61 behaviour tests: the gauge
 rises at night, falls during the day, does not saturate, does not drift, tells a
 good night from a bad one, copes with sparse readings, and works with no
 calibration at all.
@@ -528,9 +540,13 @@ calibration at all.
   while bounding the damage (about 6 points at worst) if the phone is killed for
   hours.
 - **Watch on its charger**: still, and with no heart rate. A night needs a recent,
-  real heart-rate sample, and three consecutive off-wrist readings close it, so a
-  watch on a table does not recharge the gauge. A watch that is worn and perfectly
-  still remains indistinguishable from light sleep.
+  real heart-rate sample, and twenty minutes off the wrist close it, so a watch on
+  a table does not report a night. A watch that is worn and perfectly still
+  remains indistinguishable from light sleep.
+- **The night arrives at waking**: during the night the phone only drains the
+  gauge; the reported night is applied once, when the watch detects the waking.
+  This is deliberate: it is what keeps the night's duration real instead of
+  fragmenting it, and it is also what costs the least radio time.
 - **The gauge starts at 65 %** on first install, then converges over one night.
   State is persisted afterwards.
 - **The rate constants** (`drainPerHour`, `sleepCharge`, `referenceActivity`) are

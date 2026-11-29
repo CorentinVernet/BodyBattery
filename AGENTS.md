@@ -24,7 +24,7 @@ dates, device identifiers) into a tracked file.
 
 | Path | Role |
 |---|---|
-| `core/` | Pure Kotlin, **no Android dependency**, tested on its own: `Settings.kt` (every tunable constant), `BodyBatteryEngine.kt` (integration, sleep state machine), `Reading.kt` (packet + exposed state), `Protocol.kt` (JSON + Bluetooth service UUID). |
+| `core/` | Pure Kotlin, **no Android dependency**, tested on its own: `Settings.kt` (every tunable constant), `BodyBatteryEngine.kt` (integration, night application), `SleepTracker.kt` (night detection run on the watch), `Reading.kt` (packet + exposed state), `Protocol.kt` (JSON + Bluetooth service UUID). |
 | `mobile/` | Phone app (`com.bodybattery`): `BatteryService` (foreground service), `BluetoothBridge` (RFCOMM server), `SharedState` (engine + persistence), `Journal`, `Preferences`, `BootReceiver`, `KeepAliveReceiver`, UI (`MainActivity`, `ui/`). |
 | `wear/` | Watch app (`com.bodybattery.wear`): `CollectionService` (cadence, queue, sending), `Sensors` (Health Services + accelerometer bursts), `BluetoothChannel` (RFCOMM client), `WatchActivity`, `WatchState`, `WearBootReceiver`. |
 | `README.md` | Public documentation: architecture, model, build/install, tuning. Keep it true when behaviour changes. |
@@ -57,10 +57,10 @@ gradle :core:test :wear:assembleDebug :mobile:assembleDebug
 Versions: AGP 9.0.1, Kotlin 2.2.20, JDK 21 (`jvmToolchain(21)`), `compileSdk` 36,
 `targetSdk` 36, `minSdk` 30, Gradle 9.1.0.
 
-**Before every push:** `gradle :core:test` must pass (currently 35 tests). If you
+**Before every push:** `gradle :core:test` must pass (currently 61 tests). If you
 touch the model, add a test. If you fix a bug found in the journal, replay the
 real data in a test where practical, with **relative offsets only** (no absolute
-dates or clock times), as `SleepDetectionTest` does.
+dates or clock times), as `SleepTrackerTest` does.
 
 ## 4. Run and deploy
 
@@ -80,8 +80,7 @@ adb -s <WATCH> install -r wear/build/outputs/apk/debug/wear-debug.apk
   into the working tree, and are deleted once restored.
 - The watch needs runtime permissions after a fresh install:
   `android.permission.health.READ_HEART_RATE`, `BODY_SENSORS`,
-  `ACTIVITY_RECOGNITION`, `POST_NOTIFICATIONS`, `BLUETOOTH_CONNECT`,
-  `BLUETOOTH_SCAN`.
+  `POST_NOTIFICATIONS`, `BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN`.
 - Services are started by opening each app, never assumed to be running
   (`CollectionService` is not exported). Verify with `dumpsys activity services`.
 - ADB over Wi-Fi: pair with the wireless-debugging pairing code, turn wireless
@@ -160,20 +159,28 @@ encode these properties; do not weaken a test to make a change pass.
 - The engine's time base is the **phone clock**, never the watch clock. `dt` is
   clamped to `[0, maxIntegrationGapMin]`, and that cap (30 min) must stay above
   the watch's real night cadence: it dozes and sends every 9-36 min.
-- Sleep is inferred, not read: Wear OS exposes no sleep stages, no HRV and no
-  skin temperature (the matching quality terms stay neutral).
+- Sleep is inferred, not read, and it is inferred **on the watch**: Wear OS
+  exposes no sleep stages, no HRV and no skin temperature (the matching quality
+  terms stay neutral). `SleepTracker` keeps the night locally and reports it
+  **once, at waking**; the phone's `BodyBatteryEngine` is built with
+  `selfDetectSleep = false` and applies the report with `applyNight`, so the
+  stream can neither fragment nor double-count the night.
   - calm time is **accumulated**; a turn-over (activity 0.2-0.9) neither adds nor
-    resets it, only a strong movement (≥ `wakeActivityThreshold`) does;
+    resets it, only a strong movement (≥ `strongActivity`) does;
   - the heart-rate limit is **relative to the learned resting rate**:
-    `max(70, restingHR + sleepHeartRateMargin)`. Never reintroduce an absolute
+    `max(70, restingHR + heartRateMargin)`. Never reintroduce an absolute
     threshold around 62 bpm: a sleeping adult runs at 57-72 and the night would
     never open;
   - entering sleep needs a **fresh** heart-rate sample (< 15 min): no heart rate,
     no night;
-  - a waking needs a strong movement, three moving readings in a row, or a
-    sustained heart-rate rise, never one sample;
-  - one off-wrist reading must not close a night (the availability flag flaps);
-    `offWristGraceReadings` consecutive ones do; a night over 16 h is closed.
+  - a waking needs a clear signal: two strong movements in a row, three strong
+    movements within a short window, a heart rate that stays elevated, a watch
+    removed for twenty minutes, or the sixteen-hour cap. One turn-over is not a
+    waking;
+  - the report is persisted on the watch until the phone acknowledges it.
+- The phone's own streamed sleep detection (`selfDetectSleep = true`) exists only
+  for the model tests; the app must not enable it, or a night would be counted
+  twice.
 - The watch never sends a stale heart rate as fresh: the last known value is sent
   only if it is under 5 min old, otherwise 0, and `watchWorn` comes from a recent
   real heart-rate sample.
@@ -239,9 +246,9 @@ Bluetooth RFCOMM is the only transport and therefore the only attack surface.
   sleep decisions.
 - Logcat tags: `Journal`, `BatteryService`, `BluetoothBridge` (phone);
   `CollectionService`, `BluetoothChannel`, `Sensors` (watch).
-- Reproduce with real journal data before guessing; the replay test in
-  `SleepDetectionTest` is the pattern to follow. Never paste real journal lines
-  into an issue, a commit or a public document.
+- Reproduce with real journal data before guessing; `SleepTrackerTest` replays a
+  recorded night (relative offsets only) and is the pattern to follow. Never
+  paste real journal lines into an issue, a commit or a public document.
 
 ## 11. Do not
 
@@ -270,5 +277,8 @@ personal data).
   the code uses (no INTERNET, no wake lock, no BLE advertising or scanning);
   dead HTTP/DNS-SD/Data Layer code removed; Bluetooth bridge hardened (bonded
   peer only, bounded lines, clamped values, idle-session watchdog) with its
-  framing in core; runtime data and private notes ignored.
+  framing in core; runtime data and private notes ignored; the night is detected
+  on the watch (`SleepTracker`) and reported once at waking, and the phone applies
+  it (`applyNight`) instead of inferring sleep from the stream, with the night
+  cadence slowed to five minutes and the report persisted until acknowledged.
 - In progress / next: nothing recorded yet.

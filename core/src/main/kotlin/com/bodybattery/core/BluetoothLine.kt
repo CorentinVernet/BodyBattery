@@ -2,6 +2,7 @@ package com.bodybattery.core
 
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import org.json.JSONObject
 
 /**
  * Raised when a line exceeds [BluetoothLine.MAX_BYTES].
@@ -22,6 +23,12 @@ class LineTooLongException(val limit: Int) : Exception("line longer than $limit 
  * state line back.
  */
 object BluetoothLine {
+
+    /** One decoded line: a reading, or a night report sent at waking. */
+    sealed class WireMessage {
+        data class Measurement(val reading: Reading) : WireMessage()
+        data class Night(val report: SleepReport) : WireMessage()
+    }
 
     /**
      * Longest accepted line, in bytes.
@@ -82,6 +89,39 @@ object BluetoothLine {
 
     private fun decode(out: ByteArrayOutputStream): String =
         String(out.toByteArray(), Charsets.UTF_8).removeSuffix("\r")
+
+    /**
+     * Decodes one line, reading or night report.
+     *
+     * The `type` field is the only discriminator; a line without it is a
+     * reading, so the reading format did not change. The two `Error`s a hostile
+     * payload can raise are caught here as well.
+     */
+    fun parseMessage(line: String, nowMs: Long = System.currentTimeMillis()): WireMessage? {
+        val trimmed = line.trim()
+        if (!trimmed.startsWith("{")) return null
+        val type = try {
+            JSONObject(trimmed).optString(Protocol.KEY_TYPE)
+        } catch (_: StackOverflowError) {
+            null
+        } catch (_: OutOfMemoryError) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+        if (type == Protocol.TYPE_SLEEP) {
+            val report = try {
+                sleepReportFromJson(trimmed)
+            } catch (_: StackOverflowError) {
+                null
+            } catch (_: OutOfMemoryError) {
+                null
+            } ?: return null
+            return WireMessage.Night(report)
+        }
+        val reading = parseReadingLine(trimmed, nowMs) ?: return null
+        return WireMessage.Measurement(reading)
+    }
 
     /**
      * Parses one line defensively.

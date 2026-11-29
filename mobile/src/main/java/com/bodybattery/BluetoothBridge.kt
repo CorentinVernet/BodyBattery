@@ -12,6 +12,7 @@ import com.bodybattery.core.BluetoothLine
 import com.bodybattery.core.LineTooLongException
 import com.bodybattery.core.Protocol
 import com.bodybattery.core.Reading
+import com.bodybattery.core.SleepReport
 import java.io.BufferedInputStream
 import java.io.OutputStreamWriter
 import java.util.UUID
@@ -38,6 +39,7 @@ class BluetoothBridge(
     private val context: Context,
     private val pairing: Pairing,
     private val onReading: (Reading) -> Unit,
+    private val onSleep: (SleepReport) -> Unit,
     private val stateJson: () -> String,
 ) {
 
@@ -222,28 +224,37 @@ class BluetoothBridge(
                     writer.flush()
                     continue
                 }
-                val reading = BluetoothLine.parseReadingLine(line)
-                if (reading == null) {
-                    Log.w(TAG, "unreadable Bluetooth payload")
-                    writer.write("""{"error":"unreadable"}""" + "\n")
-                    writer.flush()
-                    continue
-                }
-                onReading(reading)
-                // The first valid reading binds this phone to this watch.
-                if (pairing.watchAddress == null) {
-                    val address = try {
-                        socket.remoteDevice?.address
-                    } catch (_: Exception) {
-                        null
+                when (val message = BluetoothLine.parseMessage(line)) {
+                    is BluetoothLine.WireMessage.Measurement -> {
+                        val reading = message.reading
+                        onReading(reading)
+                        // The first valid reading binds this phone to this watch.
+                        if (pairing.watchAddress == null) {
+                            val address = try {
+                                socket.remoteDevice?.address
+                            } catch (_: Exception) {
+                                null
+                            }
+                            if (address != null) pairing.watchAddress = address
+                        }
+                        readingCount++
+                        if (readingCount % 10 == 1) {
+                            Log.i(TAG, "reading # received over Bluetooth")
+                        }
                     }
-                    if (address != null) pairing.watchAddress = address
+                    is BluetoothLine.WireMessage.Night -> {
+                        // The watch detected the night; the phone only applies it.
+                        onSleep(message.report)
+                        Log.i(TAG, "night report received")
+                    }
+                    null -> {
+                        Log.w(TAG, "unreadable Bluetooth payload")
+                        writer.write("""{"error":"unreadable"}""" + "\n")
+                        writer.flush()
+                        continue
+                    }
                 }
-                readingCount++
-                if (readingCount % 10 == 1) {
-                    Log.i(TAG, "reading # received over Bluetooth")
-                }
-                // Each reading is acknowledged with the current state.
+                // Each message is acknowledged with the current state.
                 writer.write(stateJson() + "\n")
                 writer.flush()
             }

@@ -6,6 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * The phone reads the watch's lines off a socket. These tests cover the edge
@@ -177,6 +178,36 @@ class BluetoothLineTest {
                 ),
             ).watchTimeMs,
         )
+    }
+
+    @Test
+    fun `a night report is decoded as a night, not a reading`() {
+        val report = SleepReport(1_000_000L, 1_600_000L, 420.0, 0.9)
+        val message = BluetoothLine.parseMessage(report.toJson(), now)
+        assertTrue(
+            message is BluetoothLine.WireMessage.Night,
+            "a sleep message must not be parsed as a reading",
+        )
+        assertEquals(
+            420.0,
+            (message as BluetoothLine.WireMessage.Night).report.durationMin,
+        )
+    }
+
+    @Test
+    fun `a reading is still decoded as a reading`() {
+        val message = BluetoothLine.parseMessage(readingLine(heartRate = 61.0), now)
+        assertTrue(message is BluetoothLine.WireMessage.Measurement)
+        assertEquals(
+            61.0,
+            (message as BluetoothLine.WireMessage.Measurement).reading.heartRate,
+        )
+    }
+
+    @Test
+    fun `an implausible night report is rejected`() {
+        assertNull(BluetoothLine.parseMessage("""{"type":"sleep","durationMin":0}""", now))
+        assertNull(BluetoothLine.parseMessage("""{"type":"sleep","durationMin":99999}""", now))
     }
 
     @Test

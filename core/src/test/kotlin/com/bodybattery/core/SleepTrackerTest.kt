@@ -1,0 +1,140 @@
+package com.bodybattery.core
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * The night is detected on the watch, so it can be reported once at waking.
+ * These tests replay a real recorded night and cover the failures that used to
+ * close it after an hour.
+ */
+class SleepTrackerTest {
+
+    private val base = 1_000_000_000_000L
+
+    private fun sample(
+        offsetMin: Double,
+        heartRate: Double,
+        activity: Double,
+        worn: Boolean = true,
+    ) = SleepTracker.Sample(
+        tMs = base + (offsetMin * 60_000).toLong(),
+        heartRate = heartRate,
+        activity = activity,
+        worn = worn,
+    )
+
+    /** Feeds calm minutes until a night opens, and returns the next offset. */
+    private fun openNight(tracker: SleepTracker, startMin: Double = 0.0): Double {
+        var minute = startMin
+        repeat(70) {
+            tracker.add(sample(minute, 60.0, 0.03))
+            minute += 1.0
+        }
+        assertTrue(tracker.isAsleep(), "the night should be open after 70 calm minutes")
+        return minute
+    }
+
+    @Test
+    fun `the recorded night is detected as about seven hours`() {
+        val tracker = SleepTracker()
+        var report: SleepReport? = null
+        for (token in RecordedNight.DATA.split(Regex("\\s+"))) {
+            val (off, hr, act, worn) = token.split(";")
+            report = tracker.add(
+                sample(off.toDouble(), hr.toDouble(), act.toDouble(), worn == "1"),
+            ) ?: report
+        }
+
+        val night = assertNotNull(report, "the recorded night must be reported")
+        assertTrue(
+            night.durationHours in 6.0..8.5,
+            "the night must last about seven hours (got ${night.durationHours} h)",
+        )
+        assertTrue(night.quality >= 0.9, "a seven-hour night is a good night")
+        assertFalse(tracker.isAsleep(), "the tracker must be awake after the report")
+    }
+
+    @Test
+    fun `a brief turn-over does not end the night`() {
+        val tracker = SleepTracker()
+        val minute = openNight(tracker)
+
+        tracker.add(sample(minute, 62.0, 0.5))
+        repeat(20) { index -> tracker.add(sample(minute + 2 + index, 61.0, 0.03)) }
+
+        assertTrue(tracker.isAsleep(), "a turn-over is not a waking")
+    }
+
+    @Test
+    fun `two strong movements end the night`() {
+        val tracker = SleepTracker()
+        val minute = openNight(tracker)
+
+        assertNull(tracker.add(sample(minute, 70.0, 1.8)), "one strong movement is not enough")
+        val report = tracker.add(sample(minute + 5, 90.0, 1.9))
+
+        assertNotNull(report, "two strong movements in a row must wake the night")
+        assertTrue(report.durationMin >= 60.0, "the night must keep its duration")
+    }
+
+    @Test
+    fun `a long removal from the wrist ends the night`() {
+        val tracker = SleepTracker()
+        val minute = openNight(tracker)
+
+        var report: SleepReport? = null
+        for (offset in 0..25) {
+            report = tracker.add(sample(minute + offset, 0.0, 0.0, worn = false)) ?: report
+        }
+
+        assertNotNull(report, "the night must close after twenty minutes off the wrist")
+    }
+
+    @Test
+    fun `no heart rate means no night`() {
+        val tracker = SleepTracker()
+        repeat(120) { index -> tracker.add(sample(index.toDouble(), 0.0, 0.0)) }
+        assertFalse(tracker.isAsleep(), "stillness without a heart rate is not sleep")
+    }
+
+    @Test
+    fun `a night never exceeds sixteen hours`() {
+        val tracker = SleepTracker()
+        var report: SleepReport? = null
+        for (minute in 0..(17 * 60)) {
+            report = tracker.add(sample(minute.toDouble(), 60.0, 0.03)) ?: report
+            if (report != null) break
+        }
+
+        val night = assertNotNull(report, "the cap must produce a report")
+        assertTrue(
+            night.durationMin <= 16.0 * 60.0 + 1.0,
+            "the night must be capped (got ${night.durationMin} min)",
+        )
+    }
+
+    @Test
+    fun `the tracker state survives a snapshot and restore`() {
+        val tracker = SleepTracker()
+        val minute = openNight(tracker)
+
+        val restoredState = assertNotNull(
+            SleepTrackerState.fromJson(tracker.snapshot().toJson()),
+        )
+        val restored = SleepTracker()
+        restored.restore(restoredState)
+        assertTrue(restored.isAsleep(), "the night must survive the restart")
+
+        assertNull(restored.add(sample(minute + 1, 62.0, 0.03)))
+        assertNull(restored.add(sample(minute + 2, 90.0, 1.9)))
+        val report = restored.add(sample(minute + 7, 92.0, 1.9))
+        assertNotNull(report, "the night must still end after the restore")
+        assertTrue(report.durationMin >= 60.0, "the restored night must keep its duration")
+        assertTrue(report.quality in 0.30..1.0, "the quality must stay normalised")
+    }
+}

@@ -11,7 +11,11 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.bodybattery.core.Reading
+import com.bodybattery.core.SleepReport
+import com.bodybattery.core.SleepTracker
+import com.bodybattery.core.SleepTrackerState
 import com.bodybattery.core.readingFromJson
+import com.bodybattery.core.sleepReportFromJson
 import com.bodybattery.core.stateFromJson
 import com.bodybattery.core.toJson
 import java.io.File
@@ -39,6 +43,15 @@ class CollectionService : Service() {
 
     /** Bluetooth socket to the phone. */
     private val bluetooth by lazy { BluetoothChannel(this, pairing) }
+
+    /** Detects the night locally, so it can be reported once at waking. */
+    private val sleepTracker = SleepTracker()
+
+    /** Night waiting to be sent; kept on disk until the phone acknowledges it. */
+    @Volatile private var pendingSleep: SleepReport? = null
+
+    /** Throttles the on-disk copy of the night state. */
+    private var lastSleepSaveMs = 0L
 
     // --- accumulators for the window in progress ---
     private val lock = Any()
@@ -77,6 +90,8 @@ class CollectionService : Service() {
 
         // Anything collected while the phone was unreachable comes back first.
         loadQueue()
+        // A night in progress survives a service restart.
+        restoreSleepState()
 
         sensors.start(
             onFc = { heartRate ->
@@ -108,14 +123,25 @@ class CollectionService : Service() {
         try {
             val now = System.currentTimeMillis()
             val connected = now - lastSuccessMs < CONNECTED_WINDOW_MS
+            val asleep = sleepTracker.isAsleep()
 
-            val burstEvery = if (connected) BURST_INTERVAL_S else BURST_INTERVAL_OFFLINE_S
+            // While the body sleeps the watch needs fewer samples and sends:
+            // enough to detect the waking, not enough to keep the radio busy.
+            val burstEvery = when {
+                !connected -> BURST_INTERVAL_OFFLINE_S
+                asleep -> BURST_INTERVAL_ASLEEP_S
+                else -> BURST_INTERVAL_S
+            }
             if (now - lastBurstAtMs >= burstEvery * 1000L) {
                 movementBurst()
                 return
             }
 
-            val sendEvery = if (connected) SEND_INTERVAL_S else SEND_INTERVAL_OFFLINE_S
+            val sendEvery = when {
+                !connected -> SEND_INTERVAL_OFFLINE_S
+                asleep -> SEND_INTERVAL_ASLEEP_S
+                else -> SEND_INTERVAL_S
+            }
             if (now - lastPublishMs >= sendEvery * 1000L) {
                 lastPublishMs = now
                 publishWindow()
@@ -182,7 +208,11 @@ class CollectionService : Service() {
                     rr = emptyList(),          // not exposed by Wear OS
                     activity = effectiveActivity(now),
                     steps = 0, // steps are not collected any more: field kept for the protocol
-                    durationS = SEND_INTERVAL_S.toDouble(),
+                    durationS = if (sleepTracker.isAsleep()) {
+                        SEND_INTERVAL_ASLEEP_S.toDouble()
+                    } else {
+                        SEND_INTERVAL_S.toDouble()
+                    },
                     watchWorn = watchWornNow(),
                 )
                 heartRateSum = 0.0
@@ -204,6 +234,23 @@ class CollectionService : Service() {
             )
         }
 
+        // The watch is the authority on the night: feed it the same sample the
+        // phone receives, and send the report once, when it detects the waking.
+        val report = sleepTracker.add(
+            SleepTracker.Sample(
+                tMs = now,
+                heartRate = reading.heartRate,
+                activity = reading.activity,
+                worn = reading.watchWorn,
+            ),
+        )
+        if (report != null) {
+            pendingSleep = report
+            WatchState.lastMessage = "Night recorded"
+            Log.i(TAG, "night recorded: ${"%.1f".format(report.durationHours)} h")
+        }
+        saveSleepState(force = report != null)
+
         synchronized(queue) {
             queue.addLast(reading)
             while (queue.size > MAX_PENDING) queue.removeFirst()
@@ -214,6 +261,7 @@ class CollectionService : Service() {
     }
 
     private fun flushQueue() {
+        sendPendingSleep()
         val batch = synchronized(queue) {
             val list = queue.take(MAX_BATCH)
             repeat(list.size) { queue.removeFirst() }
@@ -262,6 +310,58 @@ class CollectionService : Service() {
             WatchState.majHorsLigne(offlinePackets)
             WatchState.lastMessage = "${bluetooth.status()}, ${queueSize()} pending"
             Log.i(TAG, "Bluetooth unavailable, ${queueSize()} reading(s) pending")
+        }
+    }
+
+    /**
+     * Sends the night report, if one is waiting.
+     *
+     * The report is a single message sent at waking; it stays on disk until the
+     * phone acknowledges it, so a link failure delays it instead of losing it.
+     */
+    private fun sendPendingSleep() {
+        val report = pendingSleep ?: return
+        val answer = bluetooth.send(report.toJson())
+        if (answer == null) {
+            WatchState.lastMessage = "Night pending, ${bluetooth.status()}"
+            return
+        }
+        lastSuccessMs = System.currentTimeMillis()
+        val state = stateFromJson(answer) ?: return
+        WatchState.majEtat(state)
+        pendingSleep = null
+        saveSleepState(force = true)
+        WatchState.lastMessage = "Night sent"
+        Log.i(TAG, "night report sent")
+    }
+
+    private fun saveSleepState(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastSleepSaveMs < SAVE_INTERVAL_MS) return
+        lastSleepSaveMs = now
+        try {
+            val editor = getSharedPreferences(SLEEP_PREFS, MODE_PRIVATE).edit()
+            editor.putString(KEY_SLEEP_TRACKER, sleepTracker.snapshot().toJson())
+            val pending = pendingSleep
+            if (pending == null) editor.remove(KEY_PENDING_SLEEP)
+            else editor.putString(KEY_PENDING_SLEEP, pending.toJson())
+            editor.apply()
+        } catch (e: Exception) {
+            Log.w(TAG, "could not persist the night state: ${e.message}")
+        }
+    }
+
+    private fun restoreSleepState() {
+        try {
+            val prefs = getSharedPreferences(SLEEP_PREFS, MODE_PRIVATE)
+            prefs.getString(KEY_SLEEP_TRACKER, null)?.let { text ->
+                SleepTrackerState.fromJson(text)?.let { sleepTracker.restore(it) }
+            }
+            prefs.getString(KEY_PENDING_SLEEP, null)?.let { text ->
+                pendingSleep = sleepReportFromJson(text)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "could not restore the night state: ${e.message}")
         }
     }
 
@@ -408,6 +508,7 @@ class CollectionService : Service() {
     override fun onDestroy() {
         WatchState.collecteEnCours = false
         saveQueue(force = true)
+        saveSleepState(force = true)
         try {
             sensors.stop()
         } catch (_: Exception) {
@@ -433,11 +534,17 @@ class CollectionService : Service() {
         /** Burst interval when it does not: enough to rebuild the day later. */
         const val BURST_INTERVAL_OFFLINE_S = 300L
 
+        /** Burst interval while asleep: enough to detect the waking. */
+        const val BURST_INTERVAL_ASLEEP_S = 300L
+
         /** Send interval while the phone answers. */
         const val SEND_INTERVAL_S = 30L
 
         /** Send interval when it does not, so the radio rests. */
         const val SEND_INTERVAL_OFFLINE_S = 180L
+
+        /** Send interval while asleep: the night is reported once, at waking. */
+        const val SEND_INTERVAL_ASLEEP_S = 300L
 
         /** How long a burst's activity is used as-is before decaying. */
         const val BURST_HOLD_S = 120.0
@@ -464,5 +571,10 @@ class CollectionService : Service() {
         const val MAX_BATCH = 200
 
         const val NOTIFICATION_ID = 7
+
+        /** Private storage of the night in progress and of the pending report. */
+        const val SLEEP_PREFS = "sleep"
+        const val KEY_SLEEP_TRACKER = "tracker"
+        const val KEY_PENDING_SLEEP = "pending"
     }
 }

@@ -97,7 +97,6 @@ class BatteryService : Service() {
             context = this,
             pairing = Pairing(this),
             onReading = { reading ->
-                val before = SharedState.state
                 SharedState.onReading(reading, System.currentTimeMillis())
                 val after = SharedState.state
                 if (after != null) {
@@ -121,25 +120,18 @@ class BatteryService : Service() {
                             "strain=${"%.1f".format(after.strain)} phase=${after.phase} " +
                             "age=${"%.0f".format(after.dataAgeS)}s",
                     )
-                    // Sleep transitions are the ones worth seeing explicitly.
-                    if (before?.phase != Phase.ASLEEP && after.phase == Phase.ASLEEP) {
-                        Journal.log(
-                            getString(R.string.journal_sleep_start),
-                            "asleep, level=${"%.2f".format(after.level)}",
-                        )
-                    }
-                    if (before?.phase == Phase.ASLEEP && after.phase != Phase.ASLEEP) {
-                        Journal.log(
-                            getString(
-                                R.string.journal_sleep_end,
-                                "${"%.1f".format(after.sleepHours)} h",
-                            ),
-                            "awake after ${"%.2f".format(after.sleepHours)} h, " +
-                                "quality=${"%.2f".format(after.sleepQuality)} " +
-                                "level=${"%.2f".format(after.level)}",
-                        )
-                    }
                 }
+                updateNotification()
+            },
+            onSleep = { report ->
+                // The night is detected on the watch and sent once, at waking.
+                SharedState.applyNight(report)
+                Journal.log(
+                    getString(R.string.journal_night, "%.1f".format(report.durationHours)),
+                    "night %.2f h, quality=%.2f, duration=%.0f min".format(
+                        report.durationHours, report.quality, report.durationMin,
+                    ),
+                )
                 updateNotification()
             },
             stateJson = {

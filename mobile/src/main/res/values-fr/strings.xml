@@ -101,6 +101,7 @@
     <string name="journal_reading">Mesure : %1$d bpm, mouvement %2$.2f → %3$d %%</string>
     <string name="journal_sleep_start">Sommeil détecté</string>
     <string name="journal_sleep_end">Réveil après %1$s</string>
+    <string name="journal_night">Nuit reçue : %1$s de sommeil</string>
     <string name="journal_stale">Aucune mesure depuis %1$d min</string>
     <string name="journal_reset">Jauge remise à %1$d %%</string>
     <string name="journal_error">Problème : %1$s</string>

@@ -6,6 +6,7 @@ import com.bodybattery.core.BodyBatteryEngine
 import com.bodybattery.core.HistoryPoint
 import com.bodybattery.core.Reading
 import com.bodybattery.core.Settings
+import com.bodybattery.core.SleepReport
 import com.bodybattery.core.SleepSnapshot
 import org.json.JSONArray
 import org.json.JSONObject
@@ -21,7 +22,7 @@ import java.io.File
 object SharedState {
 
     @Volatile
-    var engine: BodyBatteryEngine = BodyBatteryEngine(Settings())
+    var engine: BodyBatteryEngine = BodyBatteryEngine(Settings(), selfDetectSleep = false)
         private set
 
     /** Current preferences (profile, appearance, language), for the UI. */
@@ -103,6 +104,21 @@ object SharedState {
 
     fun removeListener(listener: (BatteryState?) -> Unit) {
         synchronized(listeners) { listeners.remove(listener) }
+    }
+
+    /**
+     * Applies a night the watch detected and sent once, at waking.
+     *
+     * The stream only drained the gauge overnight; this adds the night's
+     * recharge and makes the screen show its real duration.
+     */
+    fun applyNight(report: SleepReport) {
+        val now = System.currentTimeMillis()
+        engine.applyNight(report, now)
+        state = engine.state(now)
+        lastReceivedAtMs = now
+        save()
+        notifyListeners()
     }
 
     /** Called by the service for every reading received from the watch. */

@@ -100,6 +100,7 @@
     <string name="journal_reading">Reading: %1$d bpm, movement %2$.2f → %3$d %%</string>
     <string name="journal_sleep_start">Sleep detected</string>
     <string name="journal_sleep_end">Woke up after %1$s</string>
+    <string name="journal_night">Night received: %1$s of sleep</string>
     <string name="journal_stale">No reading for %1$d min</string>
     <string name="journal_reset">Gauge reset to %1$d %%</string>
     <string name="journal_error">Problem: %1$s</string>

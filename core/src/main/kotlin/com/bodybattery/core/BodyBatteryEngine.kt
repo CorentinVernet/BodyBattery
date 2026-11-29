@@ -15,7 +15,14 @@ package com.bodybattery.core
  *
  * The engine is deliberately free of Android dependencies: it is testable alone.
  */
-class BodyBatteryEngine(settings: Settings = Settings()) {
+class BodyBatteryEngine(
+    settings: Settings = Settings(),
+    /**
+     * When false, the phone does not infer sleep from the stream: the watch
+     * detects the night and sends it once, at waking, through [applyNight].
+     */
+    private val selfDetectSleep: Boolean = true,
+) {
 
     /** Current settings. Can be changed at runtime via [updateSettings]. */
     private var settings: Settings = settings
@@ -159,6 +166,51 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
         return state(t)
     }
 
+    /**
+     * Applies a night detected on the watch, received once at waking.
+     *
+     * The watch is the authority on sleep because it measures it; the phone only
+     * applies the result. The recharge rate is the same sleep model as before,
+     * but integrated over the whole night at once:
+     *
+     *  - the rate uses the mean of the early-night curve over the night;
+     *  - the reachable level is capped by the night quality;
+     *  - the night is recorded so the screen shows its real duration.
+     *
+     * The stream kept draining the gauge overnight (the phone treated it as
+     * awake), so adding the recharge here is the net of the night.
+     */
+    @Synchronized
+    fun applyNight(report: SleepReport, nowMs: Long = System.currentTimeMillis()) {
+        val hours = (report.durationMin / 60.0).coerceIn(0.0, MAX_NIGHT_HOURS)
+        if (hours <= 0.0) return
+        val quality = report.quality.coerceIn(settings.minSleepQuality, 1.0)
+        val recharge = settings.sleepCharge * averageEarlyNightFactor(hours) *
+            nightHrvFactor() * quality * hours * 60.0
+        val ceiling = (quality * settings.maxLevel)
+            .coerceIn(settings.minNightCeiling, settings.maxLevel)
+        level = (level + recharge)
+            .coerceAtMost(ceiling)
+            .coerceIn(settings.minLevel, settings.maxLevel)
+        pointsGained += recharge
+        lastNightHours = hours
+        lastSleepQuality = quality
+        currentQuality = quality
+        sleepQuality = quality
+        sleepStartMs = 0L
+        asleep = false
+        phase = Phase.AWAKE
+        tracker.add(nowMs, level)
+    }
+
+    /** Mean of the early-night recovery curve over a night of [hours]. */
+    private fun averageEarlyNightFactor(hours: Double): Double {
+        if (hours <= 0.0) return 1.0
+        val tau = 2.5
+        return 1.0 + settings.earlyNightBonus * (tau / hours) *
+            (1.0 - Math.exp(-hours / tau))
+    }
+
     private fun applyReading(m: Reading) {
         watchWorn = m.watchWorn
         if (m.heartRate > 20.0) {
@@ -230,6 +282,15 @@ class BodyBatteryEngine(settings: Settings = Settings()) {
      * turn-over is noise, not a waking.
      */
     private fun updatePhase(t: Long, m: Reading, dtMin: Double) {
+        if (!selfDetectSleep) {
+            // The night is detected on the watch and applied once at waking.
+            // The stream only drains the gauge; there is no double counting.
+            asleep = false
+            sleepStartMs = 0L
+            phase = Phase.AWAKE
+            return
+        }
+
         // Off the wrist, stillness and a missing heart rate are indistinguishable
         // from sleep — and that is exactly how a "night" ran for more than 90
         // hours while the watch sat on its charger. Without skin contact there is
