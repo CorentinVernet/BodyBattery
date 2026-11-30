@@ -44,6 +44,9 @@ class CollectionService : Service() {
     /** Bluetooth socket to the phone. */
     private val bluetooth by lazy { BluetoothChannel(this, pairing) }
 
+    /** Watch-only options (battery saver). */
+    private val preferences by lazy { WatchPreferences(this) }
+
     /** Detects the night locally, so it can be reported once at waking. */
     private val sleepTracker = SleepTracker()
 
@@ -61,6 +64,14 @@ class CollectionService : Service() {
     private var lastHeartRate = 0.0
     private var currentActivity = -1.0
     private var lastBurstAtMs = 0L
+
+    /**
+     * Interval that was in force for the last burst.
+     *
+     * The decay of the activity value is expressed relative to it, so that
+     * stretching the interval does not lower the measured strain.
+     */
+    @Volatile private var lastBurstIntervalS = BURST_INTERVAL_S
 
     private var packetsSent = 0L
     private var offlinePackets = 0L
@@ -127,21 +138,13 @@ class CollectionService : Service() {
 
             // While the body sleeps the watch needs fewer samples and sends:
             // enough to detect the waking, not enough to keep the radio busy.
-            val burstEvery = when {
-                !connected -> BURST_INTERVAL_OFFLINE_S
-                asleep -> BURST_INTERVAL_ASLEEP_S
-                else -> BURST_INTERVAL_S
-            }
+            val burstEvery = burstIntervalSeconds(connected, asleep)
             if (now - lastBurstAtMs >= burstEvery * 1000L) {
-                movementBurst()
+                movementBurst(burstEvery)
                 return
             }
 
-            val sendEvery = when {
-                !connected -> SEND_INTERVAL_OFFLINE_S
-                asleep -> SEND_INTERVAL_ASLEEP_S
-                else -> SEND_INTERVAL_S
-            }
+            val sendEvery = sendIntervalSeconds(connected, asleep)
             if (now - lastPublishMs >= sendEvery * 1000L) {
                 lastPublishMs = now
                 publishWindow()
@@ -151,9 +154,41 @@ class CollectionService : Service() {
         }
     }
 
+    /**
+     * Gap between two sensor bursts.
+     *
+     * The burst is the expensive part of the measurement: the accelerometer and
+     * the optical sensor only run during it, so this gap divides their cost
+     * almost proportionally. It is widened at night, when the waking is the only
+     * thing left to detect, and again when the battery saver is on.
+     */
+    private fun burstIntervalSeconds(connected: Boolean, asleep: Boolean): Long {
+        val base = when {
+            !connected -> BURST_INTERVAL_OFFLINE_S
+            asleep -> BURST_INTERVAL_ASLEEP_S
+            else -> BURST_INTERVAL_S
+        }
+        if (!preferences.batterySaver) return base
+        return if (asleep) {
+            // Capped deliberately: the waking detector needs two strong
+            // movements less than ten minutes apart to call a waking.
+            base.coerceAtLeast(BURST_INTERVAL_ASLEEP_SAVER_S)
+        } else {
+            base * BURST_INTERVAL_SAVER_FACTOR
+        }
+    }
+
+    /** Gap between two sends: the radio is the other cost of the measurement. */
+    private fun sendIntervalSeconds(connected: Boolean, asleep: Boolean): Long = when {
+        !connected -> SEND_INTERVAL_OFFLINE_S
+        asleep -> SEND_INTERVAL_ASLEEP_S
+        else -> SEND_INTERVAL_S
+    }
+
     /** One accelerometer burst, with heart rate sampled alongside. */
-    private fun movementBurst() {
+    private fun movementBurst(intervalS: Long) {
         lastBurstAtMs = System.currentTimeMillis()
+        lastBurstIntervalS = intervalS
         // The optical sensor is the most expensive thing here: it is switched on
         // for the burst only, instead of running all night.
         sensors.beginHeartRate()
@@ -180,14 +215,24 @@ class CollectionService : Service() {
     private fun effectiveActivity(now: Long): Double {
         val raw = synchronized(lock) { currentActivity }
         if (raw < 0.0) return 0.0
+        val intervalS = lastBurstIntervalS.toDouble().coerceAtLeast(1.0)
         val ageS = ((now - lastBurstAtMs) / 1000.0).coerceAtLeast(0.0)
-        if (ageS <= BURST_HOLD_S) return raw
-        val decayed = raw * Math.exp(-(ageS - BURST_HOLD_S) / BURST_DECAY_S)
+        // The value is held for two thirds of the interval, then decays with a
+        // time constant equal to the interval. Expressing both relative to the
+        // interval keeps the shape of the curve — and therefore the strain the
+        // phone integrates — unchanged when the interval is lengthened.
+        val holdS = intervalS * BURST_HOLD_RATIO
+        if (ageS <= holdS) return raw
+        val decayed = raw * Math.exp(-(ageS - holdS) / intervalS)
         return decayed.coerceAtLeast(RESTING_ACTIVITY)
     }
 
     private fun publishWindow() {
         val now = System.currentTimeMillis()
+        // The publish that follows a burst counts as the last one: without this
+        // the timer published a second, empty window right after every burst,
+        // doubling the radio traffic for nothing.
+        lastPublishMs = now
         WatchState.montreNonPortee = !watchWornNow()
 
         val reading: Reading? = synchronized(lock) {
@@ -526,31 +571,57 @@ class CollectionService : Service() {
         const val BURST_DURATION_S = 20L
 
         /** Cadence of the single service timer. */
-        const val TICK_S = 15L
+        const val TICK_S = 30L
 
-        /** Burst interval while the phone answers. */
-        const val BURST_INTERVAL_S = 180L
+        /**
+         * Burst interval while the phone answers.
+         *
+         * Five minutes rather than three: the burst is what costs the battery,
+         * and the phone integrates over the elapsed time anyway, so a longer
+         * gap costs nothing in accuracy for a walk lasting minutes.
+         */
+        const val BURST_INTERVAL_S = 300L
 
         /** Burst interval when it does not: enough to rebuild the day later. */
         const val BURST_INTERVAL_OFFLINE_S = 300L
 
-        /** Burst interval while asleep: enough to detect the waking. */
-        const val BURST_INTERVAL_ASLEEP_S = 300L
+        /**
+         * Burst interval while asleep: enough to detect the waking.
+         *
+         * Not longer than ten minutes: the waking detector calls a waking on two
+         * strong movements that are less than ten minutes apart, and a longer
+         * night cadence would make that rule unreachable.
+         */
+        const val BURST_INTERVAL_ASLEEP_S = 420L
+
+        /** Battery saver: the daytime interval is multiplied by this. */
+        const val BURST_INTERVAL_SAVER_FACTOR = 2L
+
+        /**
+         * Battery saver at night.
+         *
+         * Nine minutes is the longest night cadence that still gives the waking
+         * detector two consecutive strong movements inside its window.
+         */
+        const val BURST_INTERVAL_ASLEEP_SAVER_S = 540L
 
         /** Send interval while the phone answers. */
-        const val SEND_INTERVAL_S = 30L
+        const val SEND_INTERVAL_S = 60L
 
         /** Send interval when it does not, so the radio rests. */
         const val SEND_INTERVAL_OFFLINE_S = 180L
 
         /** Send interval while asleep: the night is reported once, at waking. */
-        const val SEND_INTERVAL_ASLEEP_S = 300L
+        const val SEND_INTERVAL_ASLEEP_S = 420L
 
-        /** How long a burst's activity is used as-is before decaying. */
-        const val BURST_HOLD_S = 120.0
-
-        /** Time constant of that decay, in seconds. */
-        const val BURST_DECAY_S = 180.0
+        /**
+         * Part of the burst interval during which the activity is used as-is.
+         *
+         * The rest of the interval decays with a time constant equal to the
+         * interval itself; both are ratios, so lengthening the interval keeps
+         * the same curve.
+         */
+        const val BURST_HOLD_RATIO = 2.0 / 3.0
 
         /** Activity floor once a burst has faded: sitting still, not zero. */
         const val RESTING_ACTIVITY = 0.06
