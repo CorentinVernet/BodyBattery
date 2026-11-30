@@ -125,4 +125,69 @@
     <string name="forget_watch_confirm_message">La montre mémorisée est la seule acceptée. La prochaine montre qui enverra une mesure sera mémorisée à sa place.</string>
     <string name="forget_watch_confirm_action">Oublier</string>
     <string name="journal_other_device">Un autre appareil appairé a été refusé</string>
+
+    <!-- Historique -->
+    <string name="history">Historique</string>
+    <string name="history_range_day">24 dernières heures</string>
+    <string name="history_range_week">7 derniers jours</string>
+    <string name="history_range_month">30 derniers jours</string>
+    <string name="history_empty">Pas encore de données sur cette période.</string>
+    <string name="history_days">Jour par jour</string>
+    <string name="range_day">24 h</string>
+    <string name="range_week">7 jours</string>
+    <string name="range_month">30 jours</string>
+    <string name="day_today">Aujourd\'hui</string>
+    <string name="day_yesterday">Hier</string>
+    <string name="day_range">%1$d %% à %2$d %%</string>
+    <string name="day_night">Nuit : %1$s · récupération %2$d %%</string>
+    <string name="day_no_night">Aucune nuit enregistrée</string>
+    <string name="today_title">Aujourd\'hui</string>
+    <string name="open_history">Voir l\'historique</string>
+
+    <!-- Export / import -->
+    <string name="export">Exporter</string>
+    <string name="import_data">Importer</string>
+    <string name="export_hint">L\'export contient tes niveaux, tes nuits et le journal, dans un seul fichier JSON que tu choisis où enregistrer.</string>
+    <string name="export_confirm_title">Exporter tes données ?</string>
+    <string name="export_confirm_message">Un fichier JSON est écrit à l\'endroit que tu choisis. Il contient tes mesures : conserve-le dans un espace que tu contrôles.</string>
+    <string name="export_done">Export enregistré</string>
+    <string name="export_failed">Échec de l\'export : %1$s</string>
+    <string name="import_confirm_title">Importer un fichier ?</string>
+    <string name="import_confirm_message">Le fichier est fusionné avec ce qui est déjà présent : rien n\'est supprimé.</string>
+    <string name="import_done">%1$d points importés</string>
+    <string name="import_failed">Échec de l\'import : %1$s</string>
+    <string name="journal_export">Données exportées</string>
+    <string name="journal_import">Données importées</string>
+
+    <!-- Sauvegarde Google Drive (facultative) -->
+    <string name="drive_title">Sauvegarde Google Drive</string>
+    <string name="drive_section">Sauvegarde</string>
+    <string name="drive_settings_entry">Sauvegarde Google Drive</string>
+    <string name="drive_settings_desc">Facultatif : garder une copie dans ton Drive</string>
+    <string name="drive_status_unavailable">Sauvegarde indisponible</string>
+    <string name="drive_status_connected">Compte connecté</string>
+    <string name="drive_status_disconnected">Non connecté</string>
+    <string name="drive_account">Compte : %1$s</string>
+    <string name="drive_last_backup">Dernière sauvegarde : %1$s</string>
+    <string name="drive_never">Aucune sauvegarde pour l\'instant.</string>
+    <string name="drive_connect">Connecter mon compte Google</string>
+    <string name="drive_backup_now">Sauvegarder maintenant</string>
+    <string name="drive_restore">Restaurer depuis Drive</string>
+    <string name="drive_disconnect">Déconnecter</string>
+    <string name="drive_explanation">La sauvegarde est facultative et manuelle. Une fois un compte connecté, l\'app écrit un fichier, body-battery-backup.json, dans ton propre Drive. Elle ne voit que les fichiers qu\'elle crée (autorisation drive.file) : elle ne peut pas lire le reste de ton Drive. Rien n\'est envoyé sans que tu appuies sur « Sauvegarder maintenant ». Tu peux supprimer le fichier ou révoquer l\'accès depuis ton compte Google quand tu veux.</string>
+    <string name="drive_not_configured">Cette version n\'a pas d\'identifiant client Google Cloud : la fonction est indisponible. Les étapes pour en créer un sont dans le README.</string>
+    <string name="drive_not_configured_short">Pas d\'identifiant client Google Cloud dans cette version.</string>
+    <string name="drive_no_browser">Aucun navigateur disponible pour la connexion.</string>
+    <string name="drive_connected">Compte Google connecté</string>
+    <string name="drive_failed">Échec de la connexion Google : %1$s</string>
+    <string name="drive_working">Patientez…</string>
+    <string name="drive_backup_done">Sauvegarde terminée (%1$s)</string>
+    <string name="drive_backup_failed">Échec de la sauvegarde : %1$s</string>
+    <string name="drive_restore_done">Restauré : %1$s</string>
+    <string name="drive_restore_failed">Échec de la restauration : %1$s</string>
+    <string name="drive_restore_confirm_title">Restaurer depuis Drive ?</string>
+    <string name="drive_restore_confirm_message">La copie du Drive est fusionnée avec ce qui est déjà sur le téléphone. Rien n\'est supprimé.</string>
+    <string name="drive_disconnect_confirm_title">Déconnecter Google ?</string>
+    <string name="drive_disconnect_confirm_message">L\'accès est oublié sur ce téléphone. Le fichier reste dans ton Drive.</string>
+    <string name="drive_disconnect_done">Déconnecté</string>
 </resources>

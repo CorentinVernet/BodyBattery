@@ -19,6 +19,11 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- Network: used only by the optional Google Drive backup. Nothing else in
+         the app talks to the network, and an upload only happens when the person
+         taps the button. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -50,6 +55,41 @@
             android:exported="false"
             android:label="@string/settings"
             android:parentActivityName=".MainActivity" />
+
+        <!-- History: the curve and the past days, with export and import. -->
+        <activity
+            android:name=".ui.HistoryActivity"
+            android:exported="false"
+            android:label="@string/history"
+            android:parentActivityName=".MainActivity" />
+
+        <!-- Optional Google Drive backup. -->
+        <activity
+            android:name=".ui.DriveSettingsActivity"
+            android:exported="false"
+            android:label="@string/drive_title"
+            android:parentActivityName=".MainActivity" />
+
+        <!--
+          Receives the browser's redirect at the end of the Google sign-in.
+          Exported because a browser can only start an exported activity; what
+          comes back is checked (the state parameter must match the one the app
+          generated) before the code is exchanged.
+        -->
+        <activity
+            android:name=".drive.DriveRedirectActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/drive_title"
+            android:launchMode="singleTask"
+            android:noHistory="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${driveRedirectScheme}" />
+            </intent-filter>
+        </activity>
 
         <!--
           Stores the in-app language choice on Android 12 and below, where the

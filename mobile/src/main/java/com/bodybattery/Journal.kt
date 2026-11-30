@@ -105,6 +105,40 @@ object Journal {
         }
     }
 
+    /** Every entry, oldest first: used by the export and the cloud backup. */
+    fun entries(): List<Entry> = snapshot()
+
+    /**
+     * Merges entries coming from a backup.
+     *
+     * Nothing is overwritten: an event already present (same second, same text)
+     * is skipped, the rest is inserted in time order. Returns how many were new.
+     */
+    fun merge(incoming: List<Entry>): Int {
+        if (incoming.isEmpty()) return 0
+        var added = 0
+        synchronized(lock) {
+            val known = entries.map { it.tMs / 1000 to it.raw }.toHashSet()
+            val merged = (entries.toList() + incoming)
+                .filter { entry ->
+                    val key = entry.tMs / 1000 to entry.raw
+                    if (known.contains(key)) {
+                        false
+                    } else {
+                        known.add(key)
+                        true
+                    }
+                }
+                .sortedBy { it.tMs }
+            added = merged.size - entries.size
+            entries.clear()
+            entries.addAll(merged)
+            while (entries.size > MAX_ENTRIES) entries.removeFirst()
+            persistLocked()
+        }
+        return added.coerceAtLeast(0)
+    }
+
     fun size(): Int = synchronized(lock) { entries.size }
 
     private fun snapshot(): List<Entry> = synchronized(lock) { entries.toList() }

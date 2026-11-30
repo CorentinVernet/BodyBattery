@@ -124,4 +124,69 @@
     <string name="forget_watch_confirm_message">The watch remembered now is the only one accepted. The next watch that sends a reading is remembered instead.</string>
     <string name="forget_watch_confirm_action">Forget</string>
     <string name="journal_other_device">Another paired device was refused</string>
+
+    <!-- History -->
+    <string name="history">History</string>
+    <string name="history_range_day">Last 24 hours</string>
+    <string name="history_range_week">Last 7 days</string>
+    <string name="history_range_month">Last 30 days</string>
+    <string name="history_empty">No data for this period yet.</string>
+    <string name="history_days">Day by day</string>
+    <string name="range_day">24 h</string>
+    <string name="range_week">7 days</string>
+    <string name="range_month">30 days</string>
+    <string name="day_today">Today</string>
+    <string name="day_yesterday">Yesterday</string>
+    <string name="day_range">%1$d %% to %2$d %%</string>
+    <string name="day_night">Night: %1$s · %2$d %% recovery</string>
+    <string name="day_no_night">No night recorded</string>
+    <string name="today_title">Today</string>
+    <string name="open_history">See the history</string>
+
+    <!-- Export / import -->
+    <string name="export">Export</string>
+    <string name="import_data">Import</string>
+    <string name="export_hint">The export holds your levels, your nights and the journal, in one JSON file that you choose where to save.</string>
+    <string name="export_confirm_title">Export your data?</string>
+    <string name="export_confirm_message">A JSON file is written where you choose. It contains your measurements: keep it somewhere you control.</string>
+    <string name="export_done">Export written</string>
+    <string name="export_failed">Export failed: %1$s</string>
+    <string name="import_confirm_title">Import a file?</string>
+    <string name="import_confirm_message">The file is merged with what is already here: nothing is deleted.</string>
+    <string name="import_done">%1$d points imported</string>
+    <string name="import_failed">Import failed: %1$s</string>
+    <string name="journal_export">Data exported</string>
+    <string name="journal_import">Data imported</string>
+
+    <!-- Google Drive backup (optional) -->
+    <string name="drive_title">Google Drive backup</string>
+    <string name="drive_section">Backup</string>
+    <string name="drive_settings_entry">Google Drive backup</string>
+    <string name="drive_settings_desc">Optional: keep a copy in your own Drive</string>
+    <string name="drive_status_unavailable">Backup unavailable</string>
+    <string name="drive_status_connected">Connected</string>
+    <string name="drive_status_disconnected">Not connected</string>
+    <string name="drive_account">Account: %1$s</string>
+    <string name="drive_last_backup">Last backup: %1$s</string>
+    <string name="drive_never">No backup yet.</string>
+    <string name="drive_connect">Connect my Google account</string>
+    <string name="drive_backup_now">Back up now</string>
+    <string name="drive_restore">Restore from Drive</string>
+    <string name="drive_disconnect">Disconnect</string>
+    <string name="drive_explanation">The backup is optional and manual. Once an account is connected, the app writes one file, body-battery-backup.json, into your own Drive. It only ever sees the files it creates (the drive.file permission): it cannot read the rest of your Drive. Nothing is sent unless you tap “Back up now”. You can delete the file or revoke the access from your Google account whenever you want.</string>
+    <string name="drive_not_configured">This build has no Google Cloud client ID, so the feature is unavailable. The steps to create one are in the README.</string>
+    <string name="drive_not_configured_short">No Google Cloud client ID in this build.</string>
+    <string name="drive_no_browser">No browser available for the sign-in.</string>
+    <string name="drive_connected">Google account connected</string>
+    <string name="drive_failed">Google sign-in failed: %1$s</string>
+    <string name="drive_working">Please wait…</string>
+    <string name="drive_backup_done">Backup done (%1$s)</string>
+    <string name="drive_backup_failed">Backup failed: %1$s</string>
+    <string name="drive_restore_done">Restored: %1$s</string>
+    <string name="drive_restore_failed">Restore failed: %1$s</string>
+    <string name="drive_restore_confirm_title">Restore from Drive?</string>
+    <string name="drive_restore_confirm_message">The copy on Drive is merged with what is already on the phone. Nothing is deleted.</string>
+    <string name="drive_disconnect_confirm_title">Disconnect Google?</string>
+    <string name="drive_disconnect_confirm_message">The access is forgotten on this phone. The file stays in your Drive.</string>
+    <string name="drive_disconnect_done">Disconnected</string>
 </resources>

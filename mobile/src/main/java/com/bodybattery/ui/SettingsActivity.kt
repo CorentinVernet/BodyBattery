@@ -258,6 +258,10 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<android.view.View>(R.id.carte_journal).setOnClickListener {
             startActivity(android.content.Intent(this, JournalActivity::class.java))
         }
+        // The Drive backup is optional: this is only the way in.
+        findViewById<android.view.View>(R.id.carte_drive).setOnClickListener {
+            startActivity(android.content.Intent(this, DriveSettingsActivity::class.java))
+        }
     }
 
     /** App version, read from the package (no BuildConfig needed). */

@@ -4,6 +4,7 @@ import android.content.Context
 import com.bodybattery.core.BatteryState
 import com.bodybattery.core.BodyBatteryEngine
 import com.bodybattery.core.HistoryPoint
+import com.bodybattery.core.NightRecord
 import com.bodybattery.core.Reading
 import com.bodybattery.core.Settings
 import com.bodybattery.core.SleepReport
@@ -66,6 +67,9 @@ object SharedState {
         // defaults (max heart rate estimated from age, resting rate learned).
         engine.updateSettings(prefs.settings())
         stateFile = File(context.filesDir, "body_battery_state.json")
+        // The curve and the nights outlive the current state: they are the
+        // memory the history screen, the export and the backup are built on.
+        HistoryStore.initialise(context)
         load()
     }
 
@@ -117,6 +121,13 @@ object SharedState {
         engine.applyNight(report, now)
         state = engine.state(now)
         lastReceivedAtMs = now
+        HistoryStore.addNight(
+            NightRecord(
+                endMs = if (report.endMs > 0L) report.endMs else now,
+                hours = report.durationHours.coerceIn(0.0, 24.0),
+                quality = report.quality.coerceIn(0.0, 1.0),
+            ),
+        )
         save()
         notifyListeners()
     }
@@ -128,6 +139,7 @@ object SharedState {
         lastReceivedAtMs = nowMs
         readingsReceived++
         lastMessage = "reading ${readingsReceived} received (HR ${reading.heartRate.toInt()})"
+        HistoryStore.addPoint(nowMs, newState.level)
         notifyListeners()
         save()
     }

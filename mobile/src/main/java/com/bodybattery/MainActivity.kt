@@ -16,8 +16,10 @@ import androidx.core.content.ContextCompat
 import com.bodybattery.core.BatteryState
 import com.bodybattery.core.Phase
 import com.bodybattery.ui.BatteryView
+import com.bodybattery.ui.HistoryActivity
 import com.bodybattery.ui.SettingsActivity
 import com.bodybattery.ui.ThemeSupport
+import com.bodybattery.ui.TrendChartView
 import com.bodybattery.Preferences
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import java.text.SimpleDateFormat
@@ -47,6 +49,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvHeartRate: TextView
     private lateinit var tvStrain: TextView
     private lateinit var tvTrend: TextView
+    private lateinit var chartToday: TrendChartView
+    private lateinit var tvChartEmpty: TextView
+
+    /** Last time the small curve was rebuilt: it only moves every five minutes. */
+    private var lastChartRenderMs = 0L
 
     private lateinit var prefs: Preferences
 
@@ -87,15 +94,25 @@ class MainActivity : AppCompatActivity() {
         tvHeartRate = findViewById(R.id.tv_hr_value)
         tvStrain = findViewById(R.id.tv_strain_value)
         tvTrend = findViewById(R.id.tv_trend_value)
+        chartToday = findViewById(R.id.chart_today)
+        tvChartEmpty = findViewById(R.id.tv_chart_empty)
+        // The small card has no room for scales: the curve alone is readable.
+        chartToday.showAxis = false
+        findViewById<View>(R.id.chart_card).setOnClickListener { openHistory() }
 
         val toolbar = findViewById<Toolbar>(R.id.toolbar)
         toolbar.inflateMenu(R.menu.menu_principal)
         toolbar.setOnMenuItemClickListener { item ->
-            if (item.itemId == R.id.action_parametres) {
-                startActivity(Intent(this, SettingsActivity::class.java))
-                true
-            } else {
-                false
+            when (item.itemId) {
+                R.id.action_parametres -> {
+                    startActivity(Intent(this, SettingsActivity::class.java))
+                    true
+                }
+                R.id.action_historique -> {
+                    openHistory()
+                    true
+                }
+                else -> false
             }
         }
 
@@ -116,6 +133,8 @@ class MainActivity : AppCompatActivity() {
         }
         // The battery colours are read at draw time.
         if (::battery.isInitialized) battery.invalidate()
+        // Returning from the history may have changed the data: redraw it.
+        lastChartRenderMs = 0L
         SharedState.addListener(auditeur)
         SharedState.refresh()
         afficher(SharedState.state)
@@ -182,6 +201,7 @@ class MainActivity : AppCompatActivity() {
     private fun afficher(state: BatteryState?) {
         tvDetail.visibility = if (prefs.showTechnicalDetails) View.VISIBLE else View.GONE
         tvDiag.visibility = if (prefs.showTechnicalDetails) View.VISIBLE else View.GONE
+        afficherCourbe()
 
         if (state == null || state.updatedAtMs == 0L) {
             battery.maj(0.0, false)
@@ -296,5 +316,32 @@ class MainActivity : AppCompatActivity() {
         val h = heures.toInt()
         val m = ((heures - h) * 60).toInt().coerceIn(0, 59)
         return getString(R.string.hours_minutes, h, m)
+    }
+
+    private fun openHistory() {
+        startActivity(Intent(this, HistoryActivity::class.java))
+    }
+
+    /**
+     * Draws the last 24 hours.
+     *
+     * The history gains a point every five minutes, so the card is rebuilt at
+     * most once a minute: redrawing it on every reading would be work for a
+     * curve that does not move.
+     */
+    private fun afficherCourbe() {
+        val now = System.currentTimeMillis()
+        if (now - lastChartRenderMs < 60_000) return
+        lastChartRenderMs = now
+        if (!HistoryStore.isReady()) {
+            chartToday.visibility = View.GONE
+            tvChartEmpty.visibility = View.VISIBLE
+            return
+        }
+        val from = now - 24 * 60 * 60 * 1000L
+        chartToday.setData(HistoryStore.since(from), from, now)
+        val hasData = chartToday.hasData
+        chartToday.visibility = if (hasData) View.VISIBLE else View.GONE
+        tvChartEmpty.visibility = if (hasData) View.GONE else View.VISIBLE
     }
 }

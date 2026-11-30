@@ -1,5 +1,37 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
+}
+
+/**
+ * Google Drive backup is optional, and its configuration belongs to the owner's
+ * Google Cloud project: the OAuth client ID is read from `local.properties`
+ * (gitignored) and never committed.
+ *
+ *     drive.clientId=1234-abcdef.apps.googleusercontent.com
+ *
+ * With no value the feature is still compiled in, but the screen says it is not
+ * configured and nothing can be uploaded.
+ */
+val driveClientId: String = run {
+    val props = Properties()
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { stream -> props.load(stream) }
+    props.getProperty("drive.clientId", "").trim()
+}
+
+/**
+ * Redirect scheme of the OAuth flow.
+ *
+ * Google fixes it for an Android client: `com.googleusercontent.apps.<client id>`
+ * (the part before `.apps.googleusercontent.com`). The manifest placeholder is
+ * computed here because the scheme depends on the client ID.
+ */
+val driveRedirectScheme: String = if (driveClientId.isBlank()) {
+    "com.bodybattery.drive.unconfigured"
+} else {
+    "com.googleusercontent.apps." + driveClientId.substringBefore(".apps.googleusercontent.com")
 }
 
 android {
@@ -17,6 +49,9 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
+
+        buildConfigField("String", "DRIVE_CLIENT_ID", "\"$driveClientId\"")
+        manifestPlaceholders["driveRedirectScheme"] = driveRedirectScheme
     }
 
     buildTypes {
