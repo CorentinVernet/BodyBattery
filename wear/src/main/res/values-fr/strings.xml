@@ -33,11 +33,11 @@
     <string name="back">Retour</string>
     <string name="measurement">Mesure</string>
     <string name="battery_saver">Économie de batterie</string>
-    <string name="battery_saver_desc">Moins de mesures. La montre tient plus longtemps et la jauge réagit un peu plus lentement.</string>
+    <string name="battery_saver_desc">Moins de mesures : plus d\'autonomie, réaction plus lente.</string>
     <string name="phone">Téléphone</string>
     <string name="phone_linked">Lié à ton téléphone</string>
     <string name="phone_not_linked">Pas encore lié</string>
-    <string name="phone_desc">Le premier téléphone qui répond est mémorisé, et seul celui-là est utilisé ensuite. Oublie-le pour en utiliser un autre.</string>
+    <string name="phone_desc">Seul le téléphone mémorisé est utilisé. Oublie-le pour en changer.</string>
     <string name="forget_phone">Oublier le téléphone</string>
     <string name="phone_forgotten">Téléphone oublié</string>
     <string name="about_line">Version %1$s · %2$s</string>

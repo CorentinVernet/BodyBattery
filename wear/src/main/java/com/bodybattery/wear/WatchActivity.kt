@@ -13,7 +13,6 @@ import android.view.View
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -148,12 +147,12 @@ class WatchActivity : AppCompatActivity() {
      * a small screen produces. It is therefore confirmed first.
      */
     private fun confirmerArret() {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.stop_confirm_title)
-            .setMessage(R.string.stop_confirm_message)
-            .setNegativeButton(R.string.cancel, null)
-            .setPositiveButton(R.string.stop_confirm_action) { _, _ -> stop() }
-            .show()
+        confirmOnWatch(
+            context = this,
+            title = R.string.stop_confirm_title,
+            message = R.string.stop_confirm_message,
+            action = R.string.stop_confirm_action,
+        ) { stop() }
     }
 
     private fun stop() {

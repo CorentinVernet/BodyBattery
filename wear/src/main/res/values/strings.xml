@@ -33,11 +33,11 @@
     <string name="back">Back</string>
     <string name="measurement">Measurement</string>
     <string name="battery_saver">Battery saver</string>
-    <string name="battery_saver_desc">Fewer samples. The watch lasts longer and the gauge reacts a little more slowly.</string>
+    <string name="battery_saver_desc">Fewer samples: longer battery, slower reaction.</string>
     <string name="phone">Phone</string>
     <string name="phone_linked">Linked to your phone</string>
     <string name="phone_not_linked">Not linked yet</string>
-    <string name="phone_desc">The first phone that answers is remembered, and only that one is used afterwards. Forget it to use another phone.</string>
+    <string name="phone_desc">Only the remembered phone is used. Forget it to use another one.</string>
     <string name="forget_phone">Forget the phone</string>
     <string name="phone_forgotten">Phone forgotten</string>
     <string name="about_line">Version %1$s · %2$s</string>

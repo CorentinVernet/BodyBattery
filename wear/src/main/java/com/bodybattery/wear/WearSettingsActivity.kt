@@ -6,7 +6,6 @@ import android.widget.Button
 import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 
@@ -79,16 +78,16 @@ class WearSettingsActivity : AppCompatActivity() {
      * measurement.
      */
     private fun confirmerOubli() {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.forget_phone_confirm_title)
-            .setMessage(R.string.forget_phone_confirm_message)
-            .setNegativeButton(R.string.cancel, null)
-            .setPositiveButton(R.string.forget_phone_confirm_action) { _, _ ->
-                pairing.forgetPhone()
-                Toast.makeText(this, R.string.phone_forgotten, Toast.LENGTH_SHORT).show()
-                afficherEtat()
-            }
-            .show()
+        confirmOnWatch(
+            context = this,
+            title = R.string.forget_phone_confirm_title,
+            message = R.string.forget_phone_confirm_message,
+            action = R.string.forget_phone_confirm_action,
+        ) {
+            pairing.forgetPhone()
+            Toast.makeText(this, R.string.phone_forgotten, Toast.LENGTH_SHORT).show()
+            afficherEtat()
+        }
     }
 
     /** App version, read from the package (no BuildConfig needed). */

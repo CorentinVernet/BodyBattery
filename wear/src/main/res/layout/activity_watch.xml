@@ -26,7 +26,7 @@
         android:gravity="center_horizontal"
         android:orientation="vertical"
         android:paddingLeft="10dp"
-        android:paddingTop="16dp"
+        android:paddingTop="12dp"
         android:paddingRight="10dp"
         android:paddingBottom="12dp">
 
@@ -40,7 +40,7 @@
             android:id="@+id/w_statut"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="2dp"
             android:gravity="center"
             android:maxLines="2"
             android:text="@string/collection_stopped"
@@ -53,7 +53,7 @@
             style="@style/Widget.BodyBattery.PrimaryButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="6dp"
             android:text="@string/start" />
 
         <!-- One line, only when there is something to explain: a full sentence
@@ -62,7 +62,7 @@
             android:id="@+id/w_sous_statut"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:gravity="center"
             android:maxLines="1"
@@ -75,7 +75,7 @@
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
