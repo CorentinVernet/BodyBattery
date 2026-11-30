@@ -14,6 +14,7 @@ import com.bodybattery.R
 import com.bodybattery.SharedState
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.widget.Toast
 import com.google.android.material.slider.Slider
 import com.google.android.material.textfield.TextInputEditText
@@ -231,9 +232,25 @@ class SettingsActivity : AppCompatActivity() {
             KeepAliveReceiver.requestExemption(this)
         }
         findViewById<MaterialButton>(R.id.bouton_oubli_montre).setOnClickListener {
-            Pairing(this).forgetWatch()
-            Toast.makeText(this, R.string.forget_watch_done, Toast.LENGTH_SHORT).show()
+            confirmForgetWatch()
         }
+    }
+
+    /**
+     * Forgetting the watch changes which device is accepted: the next one that
+     * sends a reading is remembered instead. Easy to trigger by accident, so it
+     * is confirmed.
+     */
+    private fun confirmForgetWatch() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.forget_watch_confirm_title)
+            .setMessage(R.string.forget_watch_confirm_message)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.forget_watch_confirm_action) { _, _ ->
+                Pairing(this).forgetWatch()
+                Toast.makeText(this, R.string.forget_watch_done, Toast.LENGTH_SHORT).show()
+            }
+            .show()
     }
 
     /** Opens the journal, where the app explains what it has been doing. */

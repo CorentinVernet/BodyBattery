@@ -47,10 +47,7 @@ class JournalActivity : AppCompatActivity() {
         toggle.check(if (raw) R.id.journal_raw else R.id.journal_plain)
 
         findViewById<MaterialButton>(R.id.journal_share).setOnClickListener { share() }
-        findViewById<MaterialButton>(R.id.journal_clear).setOnClickListener {
-            Journal.clear()
-            render()
-        }
+        findViewById<MaterialButton>(R.id.journal_clear).setOnClickListener { confirmClear() }
 
         render()
     }
@@ -67,6 +64,22 @@ class JournalActivity : AppCompatActivity() {
             // Newest at the bottom, which is where the eye lands after opening.
             text.text = lines.joinToString("\n")
         }
+    }
+
+    /**
+     * Clearing deletes every recorded event, in memory and on disk, with no way
+     * back: it is asked for, never inferred from a tap on a small button.
+     */
+    private fun confirmClear() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.journal_clear_confirm_title)
+            .setMessage(R.string.journal_clear_confirm_message)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.journal_clear_confirm_action) { _, _ ->
+                Journal.clear()
+                render()
+            }
+            .show()
     }
 
     private fun share() {

@@ -92,6 +92,9 @@
     <string name="journal_share_confirm_action">Share</string>
     <string name="cancel">Cancel</string>
     <string name="journal_clear">Clear</string>
+    <string name="journal_clear_confirm_title">Clear the journal?</string>
+    <string name="journal_clear_confirm_message">Every event recorded so far is deleted, including the raw log. This cannot be undone.</string>
+    <string name="journal_clear_confirm_action">Clear</string>
     <string name="journal_open">Open the journal</string>
     <string name="journal_open_desc">What the app did, in plain words or as raw log</string>
     <string name="journal_service_started">Service started</string>
@@ -117,5 +120,8 @@
     <string name="pairing_desc">The first watch that sends a reading is remembered, and only it is accepted afterwards. Forget it to use another watch.</string>
     <string name="forget_watch">Forget the watch</string>
     <string name="forget_watch_done">Watch forgotten</string>
+    <string name="forget_watch_confirm_title">Forget the watch?</string>
+    <string name="forget_watch_confirm_message">The watch remembered now is the only one accepted. The next watch that sends a reading is remembered instead.</string>
+    <string name="forget_watch_confirm_action">Forget</string>
     <string name="journal_other_device">Another paired device was refused</string>
 </resources>

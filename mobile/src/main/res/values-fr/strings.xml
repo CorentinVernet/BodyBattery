@@ -93,6 +93,9 @@
     <string name="journal_share_confirm_action">Partager</string>
     <string name="cancel">Annuler</string>
     <string name="journal_clear">Effacer</string>
+    <string name="journal_clear_confirm_title">Effacer le journal ?</string>
+    <string name="journal_clear_confirm_message">Tous les événements enregistrés jusqu\'ici sont supprimés, journal brut compris. Cette action est irréversible.</string>
+    <string name="journal_clear_confirm_action">Effacer</string>
     <string name="journal_open">Ouvrir le journal</string>
     <string name="journal_open_desc">Ce que l\'app a fait, en clair ou en version brute</string>
     <string name="journal_service_started">Service démarré</string>
@@ -118,5 +121,8 @@
     <string name="pairing_desc">La première montre qui envoie une mesure est mémorisée, et seule elle est acceptée ensuite. Oublie-la pour utiliser une autre montre.</string>
     <string name="forget_watch">Oublier la montre</string>
     <string name="forget_watch_done">Montre oubliée</string>
+    <string name="forget_watch_confirm_title">Oublier la montre ?</string>
+    <string name="forget_watch_confirm_message">La montre mémorisée est la seule acceptée. La prochaine montre qui enverra une mesure sera mémorisée à sa place.</string>
+    <string name="forget_watch_confirm_action">Oublier</string>
     <string name="journal_other_device">Un autre appareil appairé a été refusé</string>
 </resources>
