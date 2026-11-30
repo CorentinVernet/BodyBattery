@@ -19,7 +19,7 @@ dependencies {
 
     // The algorithm and protocol do not need it, but the apps consuming this
     // module use coroutines: declaring it here prevents a missing dependency.
-    api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
+    api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
 
     testImplementation(kotlin("test"))
 }
