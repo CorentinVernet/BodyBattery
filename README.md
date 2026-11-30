@@ -25,6 +25,8 @@ after installation, with no configuration.
 - [What the watch can measure](#what-the-watch-can-measure)
 - [Watch battery usage](#watch-battery-usage)
 - [Interface](#interface)
+- [History, export and backup](#history-export-and-backup)
+- [Setting up the Google Cloud project](#setting-up-the-google-cloud-project)
 - [Building](#building)
 - [Installing](#installing)
 - [Tuning the gauge](#tuning-the-gauge)
@@ -48,11 +50,15 @@ after installation, with no configuration.
 │   ├── BatteryService.kt        foreground service, watchdog, notification
 │   ├── BluetoothBridge.kt       RFCOMM server (readings and night reports)
 │   ├── SharedState.kt           shared state, persisted to disk
+│   ├── HistoryStore.kt          the curve and the nights, appended to disk
+│   ├── Backup.kt                one JSON document: export, import, cloud copy
 │   ├── Journal.kt               plain and raw journal
 │   ├── Preferences.kt           profile, theme, language
 │   ├── BootReceiver.kt          restarts the service after a reboot
 │   ├── KeepAliveReceiver.kt     restarts the service if the system kills it
-│   └── ui/                      BatteryView, SettingsActivity, JournalActivity, ThemeSupport
+│   ├── drive/                   optional Google Drive copy (auth, REST, backup)
+│   └── ui/                      BatteryView, TrendChartView, SettingsActivity,
+│                                JournalActivity, HistoryActivity, DriveSettingsActivity
 └── wear/        watch app
     ├── CollectionService.kt     cadence, night detection, on-disk queue, sending
     ├── Sensors.kt               Health Services + accelerometer bursts
@@ -335,7 +341,9 @@ one batch when the phone answers again.
   surface to pure black);
 - a **journal** screen with a plain view (one short sentence per event) and a raw
   view (technical detail), with sharing and clearing;
-- a **language picker** (system, French, English).
+- a **language picker** (system, French, English);
+- on the phone, the **day's curve** under the balance, and a **history** screen
+  with 24 h, 7 days and 30 days, the days one by one, and export/import.
 
 On the watch the screen is kept to what fits a round display: the gauge, one line
 of state, the action, then the **watch's own battery** and the settings entry. It
@@ -363,6 +371,139 @@ English is the default; French ships alongside it. The picker in Settings forces
 a language app-wide, or follows the phone. Any other system language falls back
 to English. On Android 13+ the same choice is available from the system settings
 (`res/xml/locales_config.xml`); on older versions the app stores it itself.
+
+---
+
+## History, export and backup
+
+The engine keeps a day in memory; the journal is a log, not a time series. The
+long-term memory is therefore its own pair of files, written as the readings
+arrive:
+
+- `history.jsonl` — one point per five-minute bucket (`{"t":…,"l":…}`), kept 60
+  days, then pruned and compacted;
+- `nights.jsonl` — one line per night that ended (`{"t":…,"h":…,"q":…}`).
+
+Append-only, so a crash costs at most the last point, and nothing has to rewrite
+a growing file while the service is busy. A point that falls in the same bucket
+overwrites the previous one, which is what a curve should show.
+
+`GaugeHistory` (in `core`, tested without a device) does the bucketing, the
+retention, the per-day aggregation and the merge used by a restore.
+
+### The screens
+
+- the **main screen** shows the last 24 hours in a small card; tapping it opens
+  the history;
+- the **history screen** offers 24 h / 7 days / 30 days, a curve, and the days
+  one by one with their minimum, maximum and the night that ended each of them.
+
+The curve is drawn in code (`TrendChartView`): a line with a light fill, a grid,
+the level colours, and a **broken line wherever the data is missing for more than
+45 minutes** — a gap is information, not a slope.
+
+### Export and import
+
+Both go through the system file picker, so the person chooses where the file
+lives and no storage permission is needed. One document holds everything:
+
+```json
+{ "schema": 1, "app": "Body Battery", "appVersion": "1.0", "exportedAt": 0,
+  "levels": [ { "t": 0, "l": 62.5 } ],
+  "nights": [ { "t": 0, "h": 7.5, "q": 0.93 } ],
+  "journal": [ { "t": 0, "p": "short sentence", "r": "technical line" } ] }
+```
+
+Import **merges**: a point already present (same five-minute bucket) is not
+duplicated, an unknown section is skipped, a damaged line is ignored. Nothing is
+ever deleted by an import.
+
+### Optional Google Drive backup
+
+Off by default, and manual: nothing is uploaded unless the person connects an
+account *and* asks for a backup. The file is written to the root of their own
+Drive, named `body-battery-backup.json`, exactly the document above.
+
+| Decision | Why |
+|---|---|
+| Scope `drive.file` | the app only ever sees the files **it** created; it cannot read the rest of the Drive |
+| OAuth 2.0 + PKCE, no Play Services | no dependency and no secret; the flow runs in the system browser |
+| Client ID from `local.properties` | it belongs to the owner's Google Cloud project, so it is never committed |
+| Manual upload, explicit restore | the person keeps control; a restore merges, never replaces |
+
+The **only** network use of the whole app is this screen. The manifest declares
+`INTERNET` for it and nothing else; without a connected account the app never
+opens a socket.
+
+---
+
+## Setting up the Google Cloud project
+
+The backup needs an OAuth client that belongs to **your** Google Cloud project.
+The client ID is not a secret, but it is personal, so it stays out of the
+repository and is injected at build time.
+
+### 1. Create the project and the API
+
+1. <https://console.cloud.google.com/> → project picker → **New project**
+   (for example `body-battery`).
+2. **APIs & Services → Library** → search **Google Drive API** → **Enable**.
+
+### 2. Configure the consent screen
+
+3. **APIs & Services → OAuth consent screen**.
+4. User type **External**, then fill in the app name, a support e-mail and a
+   developer e-mail. The logo and the links are optional for a personal app.
+5. **Scopes**: add `.../auth/drive.file` (and `openid`, `email`, which the app
+   also asks for so it can show which account is connected).
+6. **Test users**: add your own Google account. In *Testing* mode everything
+   works for the accounts on that list; publishing to *Production* would require
+   Google's verification for a sensitive scope, which a personal backup does not
+   need.
+
+### 3. Create the Android OAuth client
+
+7. **APIs & Services → Credentials → Create credentials → OAuth client ID**.
+8. Application type **Android**.
+9. Package name: `com.bodybattery`.
+10. **SHA-1** of the keystore that signs the app. For the local debug build:
+
+```powershell
+keytool -list -v -keystore "$env:USERPROFILE\.android\debug.keystore" `
+        -alias androiddebugkey -storepass android -keypass android |
+  Select-String "SHA1"
+```
+
+11. Create it and copy the **client ID**
+    (`1234-abcdef.apps.googleusercontent.com`).
+
+### 4. Give it to the build
+
+12. In `local.properties` (gitignored, next to `sdk.dir`):
+
+```properties
+drive.clientId=1234-abcdef.apps.googleusercontent.com
+```
+
+13. Rebuild: `.\build.ps1`. The scheme of the OAuth redirect
+    (`com.googleusercontent.apps.<client id>`) is derived from that value and
+    injected into the manifest; **without it the screen says the backup is
+    unavailable and nothing else changes**.
+
+14. In Settings → *Backup* → *Google Drive backup*, tap **Connect my Google
+    account**. Google shows the consent screen (with a warning that the app is
+    not verified: *Advanced → Go to …*), then the app returns with the account
+    connected.
+
+### What the app does with it
+
+- scope `drive.file`: it sees only the file it created;
+- one file, `body-battery-backup.json`, in the root of the Drive;
+- upload on demand; the previous copy is only deleted once the new one exists;
+- restore merges into the phone;
+- **Disconnect** forgets the tokens on the phone; the file stays in the Drive,
+  and the access can be revoked at
+  <https://myaccount.google.com/permissions>.
 
 ---
 
@@ -545,7 +686,7 @@ The **heart** parameters are not all in that list: max and resting heart rate co
 from the profile (`Preferences.settings()`), so from Settings if the person
 enters them, otherwise from auto-calibration.
 
-After a change, `.\build.ps1 -Tests` replays the 61 behaviour tests: the gauge
+After a change, `.\build.ps1 -Tests` replays the 72 behaviour tests: the gauge
 rises at night, falls during the day, does not saturate, does not drift, tells a
 good night from a bad one, copes with sparse readings, and works with no
 calibration at all.
@@ -554,21 +695,32 @@ calibration at all.
 
 ## Privacy and security
 
-- **Everything stays on the two devices.** The only link is the Bluetooth socket
-  between the watch and the phone. The app does not use the network, and it has
-  no account and no analytics or tracking.
-- The app declares no INTERNET permission.
-- The phone stores its state, its preferences and a journal in the app's private
-  storage. The journal contains heart-rate and activity readings: it leaves the
-  phone only if you share it yourself from the journal screen.
+- **Everything stays on the two devices by default.** The only link is the
+  Bluetooth socket between the watch and the phone. There is no account, no
+  analytics and no tracking.
+- **The one exception is the Google Drive backup**, which is optional, off by
+  default and manual: it requires connecting an account and tapping *Back up
+  now*. The manifest declares `INTERNET` for that screen only; without a
+  connected account the app never opens a socket. The scope is `drive.file`, so
+  the app can only see the file it created.
+- The app stores its state, its preferences, its history and a journal in the
+  app's private storage. Anything that leaves the phone does so through a
+  gesture: the manual export (a file you choose), the share button of the
+  journal, or the backup above.
 - The phone listens with the secure RFCOMM variant, between two paired devices.
-- No secret is needed to build or run the project. API keys, keystores and
-  personal files are listed in `.gitignore` and must never be committed.
+- No secret is needed to build or run the project. The OAuth client ID lives in
+  `local.properties`; API keys, keystores and personal files are listed in
+  `.gitignore` and must never be committed. The tokens stay in the app's private
+  storage and never appear in a log.
 
 ---
 
 ## Known limitations
 
+- **The curve keeps 60 days**, in five-minute buckets. Older points are pruned
+  when the app starts; the file is compacted at the same time.
+- **The Drive backup is manual**: no scheduled upload. It is a deliberate
+  choice — a background upload would be another thing running at night.
 - **No HRV, no sleep stages, no skin temperature** on Wear OS: that data is
   proprietary and absent from the public API. Recharge is a single rate,
   modulated by an early-night curve and by the estimated quality, which in
