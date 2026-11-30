@@ -49,6 +49,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Watch settings: battery saver and the link with the phone. Not
+             exported: it is only reachable from the app itself. -->
+        <activity
+            android:name=".WearSettingsActivity"
+            android:exported="false"
+            android:label="@string/settings"
+            android:taskAffinity=""
+            android:excludeFromRecents="true" />
+
         <!-- Bluetooth is the only transport: this service collects the sensors
              and writes to the paired phone over an RFCOMM socket. -->
         <service

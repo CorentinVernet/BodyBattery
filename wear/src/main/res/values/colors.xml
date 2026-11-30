@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Background of the watch screens. Kept very dark: on an AMOLED watch a
+         black background draws nothing and saves power. -->
     <color name="background_watch">#0E1621</color>
+    <color name="card_watch">#17222F</color>
+    <color name="pill_watch">#1B2735</color>
     <color name="text_watch">#ECEFF1</color>
     <color name="text_secondary_watch">#90A4AE</color>
     <color name="accent_watch">#43A047</color>
+    <!-- Text on top of the accent colour: white would be unreadable there. -->
+    <color name="on_accent_watch">#07130A</color>
 </resources>

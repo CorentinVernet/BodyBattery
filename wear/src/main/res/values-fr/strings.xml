@@ -2,21 +2,44 @@
 <resources>
     <string name="app_name">Body Battery</string>
 
+    <!-- Écran principal -->
     <string name="start">Démarrer la mesure</string>
     <string name="stop">Arrêter la mesure</string>
     <string name="collection_stopped">Mesure arrêtée</string>
     <string name="collection_running">Mesure en cours</string>
     <string name="waiting_for_phone">En attente du téléphone…</string>
-    <string name="phase_sleeping">Sommeil détecté — recharge</string>
+    <string name="phase_sleeping">Sommeil · recharge</string>
     <string name="charging">Recharge en cours</string>
     <string name="draining">Décharge en cours</string>
-    <string name="packets_sent">%1$d mesures envoyées au téléphone</string>
-    <string name="diagnostic">%1$d envoyées · %2$s</string>
-    <string name="sent_and_received">%1$d envoyées, %2$d reçues par le téléphone</string>
-    <string name="hint_watch">Appuie sur « Démarrer la mesure » et laisse l\'app ouverte une fois. Le téléphone calcule la jauge et te renvoie le pourcentage ici.</string>
-    <string name="watch_not_worn">Montre non portée : la fréquence cardiaque n\'est pas mesurable. La jauge suit le mouvement seul.</string>
+    <string name="hint_watch">Le téléphone calcule la jauge.</string>
+    <string name="watch_not_worn">Montre non portée · pas de pouls</string>
+    <string name="watch_battery">%1$d %%</string>
+    <string name="watch_battery_desc">Batterie de la montre</string>
+    <string name="state_running_count">Mesure en cours · %1$d envoyées</string>
     <string name="permissions_denied">Permissions refusées : %1$s</string>
     <string name="channel_name">Body Battery — mesure</string>
+
+    <!-- Confirmations des actions sensibles -->
+    <string name="cancel">Annuler</string>
+    <string name="stop_confirm_title">Arrêter la mesure ?</string>
+    <string name="stop_confirm_message">La montre cesse d\'envoyer des mesures et la jauge ne se met plus à jour avant un redémarrage.</string>
+    <string name="stop_confirm_action">Arrêter</string>
+    <string name="forget_phone_confirm_title">Oublier le téléphone ?</string>
+    <string name="forget_phone_confirm_message">La liaison actuelle est effacée. Le prochain téléphone qui répondra deviendra celui utilisé.</string>
+    <string name="forget_phone_confirm_action">Oublier</string>
+
+    <!-- Écran des paramètres -->
+    <string name="settings">Paramètres</string>
+    <string name="back">Retour</string>
+    <string name="measurement">Mesure</string>
+    <string name="battery_saver">Économie de batterie</string>
+    <string name="battery_saver_desc">Moins de mesures. La montre tient plus longtemps et la jauge réagit un peu plus lentement.</string>
+    <string name="phone">Téléphone</string>
+    <string name="phone_linked">Lié à ton téléphone</string>
+    <string name="phone_not_linked">Pas encore lié</string>
+    <string name="phone_desc">Le premier téléphone qui répond est mémorisé, et seul celui-là est utilisé ensuite. Oublie-le pour en utiliser un autre.</string>
     <string name="forget_phone">Oublier le téléphone</string>
     <string name="phone_forgotten">Téléphone oublié</string>
+    <string name="about_line">Version %1$s · %2$s</string>
+    <string name="about_text">Batterie corporelle estimée à partir des capteurs de la montre.</string>
 </resources>

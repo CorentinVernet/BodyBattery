@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Small rounded badge: the watch battery and the reading counter. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#22FFFFFF">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/pill_watch" />
+            <corners android:radius="20dp" />
+        </shape>
+    </item>
+</ripple>
