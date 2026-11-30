@@ -211,9 +211,7 @@ Bluetooth RFCOMM is the only transport and therefore the only attack surface.
   socket. `INTERNET` is declared for that screen alone; if you add another
   network path, tell the owner first.
 - Manifest: every service and receiver `android:exported="false"` (only
-  `MainActivity` is exported, plus the OAuth redirect activity, which a browser
-  must be able to start and which validates the `state` before using the code);
-  `allowBackup="false"`, or a data-extraction rule
+  `MainActivity` is exported); `allowBackup="false"`, or a data-extraction rule
   that excludes the journal, the state and the preferences; declare only the
   permissions the code uses (no BLE advertising or scanning permission unless it
   is needed); release builds are never debuggable.
@@ -303,13 +301,14 @@ personal data).
   (`TrendChartView`, line broken over a gap) on the main screen and on a
   **history screen** (24 h / 7 days / 30 days, day-by-day list); **export and
   import** of one JSON document (`Backup`) through the system file picker;
-  **optional Google Drive backup** (`drive/`: OAuth 2.0 + PKCE in the system
-  browser, no Play Services and no secret, scope `drive.file`, one file
-  `body-battery-backup.json`, manual upload, merging restore, disconnect). The
-  client ID is injected from `local.properties` (gitignored) and the redirect
-  scheme derived from it; without a value the screen says the backup is
-  unavailable and nothing else changes. The phone manifest now declares
-  `INTERNET`, for that screen alone.
+  **optional Google Drive backup** (`drive/`: OAuth 2.0 + PKCE, the code
+  returning on a loopback socket bound to 127.0.0.1, no Play Services and no
+  secret of ours, scope `drive.file`, one file `body-battery-backup.json`,
+  manual upload, merging restore, disconnect). The client id and secret come from
+  `local.properties` (gitignored); without them the screen says the backup is
+  unavailable and nothing else changes. The client must be of type **Desktop
+  app**: an *Android* client refuses both the custom scheme and loopback. The
+  phone manifest declares `INTERNET`, for that screen alone.
 - In progress / next: the Drive flow has never run against a real Google Cloud
   project (the owner's client ID is required: see the README section "Setting up
   the Google Cloud project"). The backup is deliberately manual, with no

@@ -6,12 +6,22 @@ plugins {
 
 /**
  * Google Drive backup is optional, and its configuration belongs to the owner's
- * Google Cloud project: the OAuth client ID is read from `local.properties`
- * (gitignored) and never committed.
+ * Google Cloud project: the OAuth client id and secret are read from
+ * `local.properties` (gitignored) and never committed.
  *
  *     drive.clientId=1234-abcdef.apps.googleusercontent.com
+ *     drive.clientSecret=...
  *
- * With no value the feature is still compiled in, but the screen says it is not
+ * The client is of type **Desktop app**: it is the one Google allows to return
+ * the authorization code on a loopback address, which is what an installed app
+ * can receive. A client of type *Android* refuses both the custom scheme and
+ * loopback unless Google enables them on the client.
+ *
+ * The "secret" of a desktop client is documented by Google as
+ * non-confidential: it is a public client, and PKCE protects the exchange. It
+ * still stays out of the repository.
+ *
+ * With no value the feature is compiled in, but the screen says it is not
  * configured and nothing can be uploaded.
  */
 val driveClientId: String = run {
@@ -21,17 +31,11 @@ val driveClientId: String = run {
     props.getProperty("drive.clientId", "").trim()
 }
 
-/**
- * Redirect scheme of the OAuth flow.
- *
- * Google fixes it for an Android client: `com.googleusercontent.apps.<client id>`
- * (the part before `.apps.googleusercontent.com`). The manifest placeholder is
- * computed here because the scheme depends on the client ID.
- */
-val driveRedirectScheme: String = if (driveClientId.isBlank()) {
-    "com.bodybattery.drive.unconfigured"
-} else {
-    "com.googleusercontent.apps." + driveClientId.substringBefore(".apps.googleusercontent.com")
+val driveClientSecret: String = run {
+    val props = Properties()
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { stream -> props.load(stream) }
+    props.getProperty("drive.clientSecret", "").trim()
 }
 
 android {
@@ -51,7 +55,7 @@ android {
         versionName = "1.0"
 
         buildConfigField("String", "DRIVE_CLIENT_ID", "\"$driveClientId\"")
-        manifestPlaceholders["driveRedirectScheme"] = driveRedirectScheme
+        buildConfigField("String", "DRIVE_CLIENT_SECRET", "\"$driveClientSecret\"")
     }
 
     buildTypes {

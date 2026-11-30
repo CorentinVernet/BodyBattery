@@ -180,6 +180,9 @@
     <string name="drive_connected">Google account connected</string>
     <string name="drive_failed">Google sign-in failed: %1$s</string>
     <string name="drive_working">Please wait…</string>
+    <string name="drive_waiting_browser">Waiting for the browser…</string>
+    <string name="drive_browser_ok">Google account connected. You can close this tab and go back to Body Battery.</string>
+    <string name="drive_browser_failed">Sign-in failed. You can close this tab and try again from Body Battery.</string>
     <string name="drive_backup_done">Backup done (%1$s)</string>
     <string name="drive_backup_failed">Backup failed: %1$s</string>
     <string name="drive_restore_done">Restored: %1$s</string>

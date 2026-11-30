@@ -427,7 +427,7 @@ Drive, named `body-battery-backup.json`, exactly the document above.
 | Decision | Why |
 |---|---|
 | Scope `drive.file` | the app only ever sees the files **it** created; it cannot read the rest of the Drive |
-| OAuth 2.0 + PKCE, no Play Services | no dependency and no secret; the flow runs in the system browser |
+| OAuth 2.0 + PKCE, no Play Services | no dependency and no secret of ours; the code comes back on a **loopback** address, the only return an installed app can receive |
 | Client ID from `local.properties` | it belongs to the owner's Google Cloud project, so it is never committed |
 | Manual upload, explicit restore | the person keeps control; a restore merges, never replaces |
 
@@ -461,21 +461,21 @@ repository and is injected at build time.
    Google's verification for a sensitive scope, which a personal backup does not
    need.
 
-### 3. Create the Android OAuth client
+### 3. Create the OAuth client — type **Desktop app**
 
-7. **APIs & Services → Credentials → Create credentials → OAuth client ID**.
-8. Application type **Android**.
-9. Package name: `com.bodybattery`.
-10. **SHA-1** of the keystore that signs the app. For the local debug build:
+9. **APIs & Services → Credentials → Create credentials → OAuth client ID**.
+10. Application type **Desktop app**. No package name, no SHA-1, no redirect URI
+    to register: that is the point.
+11. Create it and copy the **client ID** and the **client secret** (the console
+    shows the secret once; it can be re-read from the client's page).
 
-```powershell
-keytool -list -v -keystore "$env:USERPROFILE\.android\debug.keystore" `
-        -alias androiddebugkey -storepass android -keypass android |
-  Select-String "SHA1"
-```
-
-11. Create it and copy the **client ID**
-    (`1234-abcdef.apps.googleusercontent.com`).
+Why not an *Android* client? It is the obvious choice, and it does not work:
+Google answers `400 invalid_request`, with the detail *"Custom URI scheme is not
+enabled for your Android client"*, and it refuses the loopback address too. A
+Desktop client **is** allowed to send the code back to
+`http://127.0.0.1:<port>`, which is what an installed app can receive. Its
+"secret" is documented by Google as non-confidential — a Desktop client is a
+public client, and PKCE is what actually protects the exchange.
 
 ### 4. Give it to the build
 
@@ -483,17 +483,20 @@ keytool -list -v -keystore "$env:USERPROFILE\.android\debug.keystore" `
 
 ```properties
 drive.clientId=1234-abcdef.apps.googleusercontent.com
+drive.clientSecret=GOCSPX-...
 ```
 
-13. Rebuild: `.\build.ps1`. The scheme of the OAuth redirect
-    (`com.googleusercontent.apps.<client id>`) is derived from that value and
-    injected into the manifest; **without it the screen says the backup is
-    unavailable and nothing else changes**.
+13. Rebuild: `.\build.ps1`. **Without these values the screen says the backup is
+    unavailable and nothing else changes.**
 
 14. In Settings → *Backup* → *Google Drive backup*, tap **Connect my Google
-    account**. Google shows the consent screen (with a warning that the app is
-    not verified: *Advanced → Go to …*), then the app returns with the account
-    connected.
+    account**. The browser opens on Google's consent page (with a warning that
+    the app is not verified: *Advanced → Go to ...*). Once you accept, Google
+    returns the code to the app on `127.0.0.1`; the tab can be closed and the
+    screen shows the connected account.
+
+15. If the consent screen refuses the scope, add `.../auth/drive.file` to the
+    **Scopes** of the consent screen (step 5) and retry.
 
 ### What the app does with it
 

@@ -4,8 +4,13 @@ import android.content.Context
 import android.net.Uri
 import android.util.Base64
 import com.bodybattery.BuildConfig
+import com.bodybattery.R
 import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.OutputStream
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.URL
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -13,15 +18,21 @@ import java.security.SecureRandom
 /**
  * Google sign-in for the optional Drive backup.
  *
- * No Play Services and no secret: this is the OAuth 2.0 authorization-code flow
- * with PKCE, the one Google documents for native apps. The app opens the system
- * browser, Google returns a code on the scheme derived from the client ID, and
- * the code is exchanged for an access token. A public client has no secret, so
- * the only thing to protect is the token itself, which stays in the app's
- * private storage.
+ * No Play Services and no secret of our own: this is the OAuth 2.0
+ * authorization-code flow with PKCE, the one Google documents for installed
+ * apps. The app listens on a **loopback** address, opens the system browser on
+ * the consent page, and Google redirects back to that address with a code,
+ * which is exchanged for tokens.
  *
- * The scope is `drive.file`: the app only ever sees the files **it** created.
- * It cannot read the rest of the person's Drive.
+ * Why loopback rather than a custom scheme: a client of type *Android* refuses a
+ * custom URI scheme unless Google enables it on that client, and refuses
+ * loopback as well. A client of type *Desktop app* accepts loopback on any port,
+ * and its "secret" is documented as non-confidential: it is a public client, and
+ * PKCE is what actually protects the exchange.
+ *
+ * The listening socket is bound to 127.0.0.1 only, accepts a single request,
+ * gives up after [TIMEOUT_MS], and checks the `state` it generated before using
+ * the code. The tokens stay in the app's private storage.
  */
 class GoogleAuth(private val context: Context) {
 
@@ -50,30 +61,68 @@ class GoogleAuth(private val context: Context) {
         if (last > 0L) setLastBackupAt(last)
     }
 
-    /** The redirect URI Google expects for this client ID. */
-    private val redirectUri: String
-        get() = "com.googleusercontent.apps." +
-            BuildConfig.DRIVE_CLIENT_ID.substringBefore(".apps.googleusercontent.com") +
-            ":/oauth2redirect"
-
     /**
-     * Builds the URL to open in the browser.
+     * Starts the loopback listener and returns the consent page to open.
      *
-     * The PKCE verifier and the `state` are kept until the redirect comes back;
-     * the state is what makes a forged redirect useless.
+     * [onResult] is called on a **worker thread** with null on success, or with
+     * a short reason. The caller must post it back to its own thread.
+     *
+     * @return the URL to open in the browser, or null when not configured.
      */
-    fun authorizationUrl(): String? {
+    fun authorize(onResult: (String?) -> Unit): String? {
         if (!isConfigured) return null
         val verifier = randomToken()
         val state = randomToken(16)
+        val server = try {
+            ServerSocket(0, 1, InetAddress.getByName(LOOPBACK))
+        } catch (e: Exception) {
+            onResult("cannot listen on $LOOPBACK: ${e.message}")
+            return null
+        }
+        val redirect = "http://$LOOPBACK:${server.localPort}/"
         prefs.edit()
             .putString(KEY_VERIFIER, verifier)
             .putString(KEY_STATE, state)
+            .putString(KEY_REDIRECT, redirect)
             .apply()
+
+        Thread {
+            var outcome: String? = null
+            try {
+                server.soTimeout = TIMEOUT_MS
+                server.accept().use { socket ->
+                    val target = readRequestTarget(socket.getInputStream().bufferedReader())
+                    val uri = Uri.parse("http://$LOOPBACK$target")
+                    val code = uri.getQueryParameter("code")
+                    val error = uri.getQueryParameter("error")
+                    val returnedState = uri.getQueryParameter("state")
+
+                    val ok = error.isNullOrBlank() && !code.isNullOrBlank() && returnedState == state
+                    writeResponse(socket.getOutputStream(), ok)
+                    outcome = when {
+                        !error.isNullOrBlank() -> error
+                        code.isNullOrBlank() -> "no code in redirect"
+                        returnedState != state -> "state mismatch"
+                        else -> exchangeCode(code, redirect)
+                    }
+                }
+            } catch (e: java.net.SocketTimeoutException) {
+                // Nobody came back from the browser: not an error worth showing.
+                outcome = TIMEOUT_RESULT
+            } catch (e: Exception) {
+                outcome = e.message ?: e.javaClass.simpleName
+            } finally {
+                try {
+                    server.close()
+                } catch (_: Exception) {
+                }
+            }
+            onResult(outcome)
+        }.apply { isDaemon = true }.start()
 
         return Uri.parse(AUTH_ENDPOINT).buildUpon()
             .appendQueryParameter("client_id", BuildConfig.DRIVE_CLIENT_ID)
-            .appendQueryParameter("redirect_uri", redirectUri)
+            .appendQueryParameter("redirect_uri", redirect)
             .appendQueryParameter("response_type", "code")
             .appendQueryParameter("scope", SCOPE)
             .appendQueryParameter("state", state)
@@ -85,48 +134,6 @@ class GoogleAuth(private val context: Context) {
             .appendQueryParameter("prompt", "consent")
             .build()
             .toString()
-    }
-
-    /**
-     * Handles the browser's redirect.
-     *
-     * @return null on success, otherwise a short reason to show on screen.
-     */
-    fun exchange(uri: Uri): String? {
-        val error = uri.getQueryParameter("error")
-        if (!error.isNullOrBlank()) return error
-        val returnedState = uri.getQueryParameter("state")
-        val expectedState = prefs.getString(KEY_STATE, null)
-        if (expectedState == null || returnedState != expectedState) {
-            return "state mismatch"
-        }
-        val code = uri.getQueryParameter("code") ?: return "no code in redirect"
-        val verifier = prefs.getString(KEY_VERIFIER, null) ?: return "no verifier"
-
-        return try {
-            val body = form(
-                "client_id" to BuildConfig.DRIVE_CLIENT_ID,
-                "code" to code,
-                "code_verifier" to verifier,
-                "grant_type" to "authorization_code",
-                "redirect_uri" to redirectUri,
-            )
-            val json = post(TOKEN_ENDPOINT, body, null)
-            val access = json.optString("access_token")
-            val refresh = json.optString("refresh_token")
-            if (access.isBlank()) return "no access token"
-            prefs.edit()
-                .putString(KEY_ACCESS, access)
-                .putLong(KEY_EXPIRES_AT, System.currentTimeMillis() + json.optLong("expires_in", 3600) * 1000L)
-                .putString(KEY_REFRESH, refresh.ifBlank { prefs.getString(KEY_REFRESH, null) })
-                .putString(KEY_EMAIL, emailFrom(json.optString("id_token")))
-                .remove(KEY_VERIFIER)
-                .remove(KEY_STATE)
-                .apply()
-            null
-        } catch (e: Exception) {
-            describe(e)
-        }
     }
 
     /**
@@ -145,10 +152,11 @@ class GoogleAuth(private val context: Context) {
         return try {
             val body = form(
                 "client_id" to BuildConfig.DRIVE_CLIENT_ID,
+                "client_secret" to BuildConfig.DRIVE_CLIENT_SECRET,
                 "refresh_token" to refresh,
                 "grant_type" to "refresh_token",
             )
-            val json = post(TOKEN_ENDPOINT, body, null)
+            val json = post(TOKEN_ENDPOINT, body)
             val access = json.optString("access_token")
             if (access.isBlank()) return null
             prefs.edit()
@@ -164,6 +172,66 @@ class GoogleAuth(private val context: Context) {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /** Exchanges the authorization code for tokens; returns null on success. */
+    private fun exchangeCode(code: String, redirect: String): String? {
+        val verifier = prefs.getString(KEY_VERIFIER, null) ?: return "no verifier"
+        return try {
+            val body = form(
+                "client_id" to BuildConfig.DRIVE_CLIENT_ID,
+                "client_secret" to BuildConfig.DRIVE_CLIENT_SECRET,
+                "code" to code,
+                "code_verifier" to verifier,
+                "grant_type" to "authorization_code",
+                "redirect_uri" to redirect,
+            )
+            val json = post(TOKEN_ENDPOINT, body)
+            val access = json.optString("access_token")
+            val refresh = json.optString("refresh_token")
+            if (access.isBlank()) return "no access token"
+            prefs.edit()
+                .putString(KEY_ACCESS, access)
+                .putLong(KEY_EXPIRES_AT, System.currentTimeMillis() + json.optLong("expires_in", 3600) * 1000L)
+                .putString(KEY_REFRESH, refresh.ifBlank { prefs.getString(KEY_REFRESH, null) })
+                .putString(KEY_EMAIL, emailFrom(json.optString("id_token")))
+                .remove(KEY_VERIFIER)
+                .remove(KEY_STATE)
+                .apply()
+            null
+        } catch (e: Exception) {
+            e.message?.take(160) ?: e.javaClass.simpleName
+        }
+    }
+
+    /** First line of the browser's request: `GET /?code=... HTTP/1.1`. */
+    private fun readRequestTarget(reader: BufferedReader): String {
+        val line = reader.readLine().orEmpty()
+        return line.split(' ').getOrNull(1) ?: "/"
+    }
+
+    /** Answers the browser so the tab does not look broken. */
+    private fun writeResponse(out: OutputStream, ok: Boolean) {
+        val message = context.getString(
+            if (ok) R.string.drive_browser_ok else R.string.drive_browser_failed,
+        )
+        val html = "<!doctype html><html><head><meta charset=\"utf-8\">" +
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
+            "<title>Body Battery</title></head>" +
+            "<body style=\"font-family:sans-serif;background:#0B1219;color:#E8EEF2;" +
+            "display:flex;align-items:center;justify-content:center;height:100vh;margin:0\">" +
+            "<p style=\"padding:24px;text-align:center\">$message</p></body></html>"
+        val bytes = html.toByteArray(Charsets.UTF_8)
+        val header = "HTTP/1.1 200 OK\r\n" +
+            "Content-Type: text/html; charset=utf-8\r\n" +
+            "Content-Length: ${bytes.size}\r\n" +
+            "Connection: close\r\n\r\n"
+        try {
+            out.write(header.toByteArray(Charsets.US_ASCII))
+            out.write(bytes)
+            out.flush()
+        } catch (_: Exception) {
+        }
+    }
 
     private fun emailFrom(idToken: String): String? {
         val payload = idToken.split('.').getOrNull(1) ?: return null
@@ -190,19 +258,18 @@ class GoogleAuth(private val context: Context) {
         return Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
     }
 
-    private fun form(vararg pairs: Pair<String, String>): String = pairs.joinToString("&") {
-        "${Uri.encode(it.first)}=${Uri.encode(it.second)}"
-    }
+    private fun form(vararg pairs: Pair<String, String>): String = pairs
+        .filter { it.second.isNotBlank() }
+        .joinToString("&") { "${Uri.encode(it.first)}=${Uri.encode(it.second)}" }
 
     /** Posts a form and parses the JSON answer; throws with Google's message. */
-    private fun post(endpoint: String, body: String, bearer: String?): JSONObject {
+    private fun post(endpoint: String, body: String): JSONObject {
         val connection = URL(endpoint).openConnection() as HttpURLConnection
         connection.requestMethod = "POST"
         connection.connectTimeout = 15_000
         connection.readTimeout = 30_000
         connection.doOutput = true
         connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-        if (bearer != null) connection.setRequestProperty("Authorization", "Bearer $bearer")
         connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
         val code = connection.responseCode
         val text = (if (code in 200..299) connection.inputStream else connection.errorStream)
@@ -212,13 +279,17 @@ class GoogleAuth(private val context: Context) {
         return if (text.isBlank()) JSONObject() else JSONObject(text)
     }
 
-    private fun describe(e: Exception): String =
-        e.message?.take(160) ?: e.javaClass.simpleName
+    companion object {
+        /** Result handed to the callback when the browser never came back. */
+        const val TIMEOUT_RESULT = "timeout"
 
-    private companion object {
+        private const val LOOPBACK = "127.0.0.1"
         const val AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
         const val TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
         const val SCOPE = "openid email https://www.googleapis.com/auth/drive.file"
+
+        /** How long the app waits for the browser before giving up. */
+        const val TIMEOUT_MS = 5 * 60_000
 
         const val KEY_ACCESS = "access_token"
         const val KEY_REFRESH = "refresh_token"
@@ -226,6 +297,7 @@ class GoogleAuth(private val context: Context) {
         const val KEY_EMAIL = "email"
         const val KEY_VERIFIER = "pkce_verifier"
         const val KEY_STATE = "oauth_state"
+        const val KEY_REDIRECT = "redirect_uri"
         const val KEY_LAST_BACKUP = "last_backup"
     }
 }

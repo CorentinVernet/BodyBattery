@@ -73,6 +73,9 @@ class DriveSettingsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Coming back from the browser must leave the screen usable, whether the
+        // sign-in finished, failed or was abandoned.
+        busy = false
         render()
     }
 
@@ -121,18 +124,47 @@ class DriveSettingsActivity : AppCompatActivity() {
 
     // ----------------------------------------------------------------- actions
 
-    /** Opens the system browser on Google's consent page. */
+    /**
+     * Opens the system browser on Google's consent page.
+     *
+     * The app is listening on a loopback address: Google brings the code back
+     * there, and the callback below runs on a worker thread.
+     */
     private fun connect() {
-        val url = auth.authorizationUrl()
+        val url = auth.authorize { error ->
+            runOnUiThread { onAuthorized(error) }
+        }
         if (url == null) {
             Toast.makeText(this, R.string.drive_not_configured_short, Toast.LENGTH_LONG).show()
             return
         }
+        busy = true
+        setEnabled(false)
+        tvStatus.setText(R.string.drive_waiting_browser)
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (_: ActivityNotFoundException) {
+            busy = false
             Toast.makeText(this, R.string.drive_no_browser, Toast.LENGTH_LONG).show()
+            render()
         }
+    }
+
+    private fun onAuthorized(error: String?) {
+        busy = false
+        // An abandoned browser is not a failure: the screen simply comes back.
+        if (error != GoogleAuth.TIMEOUT_RESULT) {
+            Toast.makeText(
+                this,
+                if (error == null) {
+                    getString(R.string.drive_connected)
+                } else {
+                    getString(R.string.drive_failed, error)
+                },
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+        render()
     }
 
     /**

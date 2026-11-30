@@ -71,27 +71,6 @@
             android:parentActivityName=".MainActivity" />
 
         <!--
-          Receives the browser's redirect at the end of the Google sign-in.
-          Exported because a browser can only start an exported activity; what
-          comes back is checked (the state parameter must match the one the app
-          generated) before the code is exchanged.
-        -->
-        <activity
-            android:name=".drive.DriveRedirectActivity"
-            android:exported="true"
-            android:excludeFromRecents="true"
-            android:label="@string/drive_title"
-            android:launchMode="singleTask"
-            android:noHistory="true">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="${driveRedirectScheme}" />
-            </intent-filter>
-        </activity>
-
-        <!--
           Stores the in-app language choice on Android 12 and below, where the
           platform has no per-app language support of its own. Declared but
           disabled so it never runs as a real service.

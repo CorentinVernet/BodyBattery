@@ -181,6 +181,9 @@
     <string name="drive_connected">Compte Google connecté</string>
     <string name="drive_failed">Échec de la connexion Google : %1$s</string>
     <string name="drive_working">Patientez…</string>
+    <string name="drive_waiting_browser">En attente du navigateur…</string>
+    <string name="drive_browser_ok">Compte Google connecté. Tu peux fermer cet onglet et revenir à Body Battery.</string>
+    <string name="drive_browser_failed">La connexion a échoué. Tu peux fermer cet onglet et réessayer depuis Body Battery.</string>
     <string name="drive_backup_done">Sauvegarde terminée (%1$s)</string>
     <string name="drive_backup_failed">Échec de la sauvegarde : %1$s</string>
     <string name="drive_restore_done">Restauré : %1$s</string>
