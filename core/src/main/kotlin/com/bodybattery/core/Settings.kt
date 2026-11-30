@@ -146,8 +146,15 @@ data class Settings(
      */
     val maxIntegrationGapMin: Double = 30.0,
 
-    /** With no data for this long (minutes), the state is reported as stale. */
-    val staleDataMinutes: Double = 5.0,
+    /**
+     * With no data for this long (minutes), the state is reported as stale.
+     *
+     * It has to stay above the watch's slowest real cadence: the watch dozes at
+     * night and sends one reading every 7 to 9 minutes (a little more with the
+     * battery saver), so a five-minute threshold marked a perfectly healthy
+     * night as "stale data" for a couple of minutes out of every cycle.
+     */
+    val staleDataMinutes: Double = 12.0,
 
     /**
      * Sleep-quality bounds.
