@@ -13,7 +13,7 @@ after installation, with no configuration.
 
 | Phone | Watch |
 |---|---|
-| Battery, state, last night, today's balance, journal, settings | Battery, state, start/stop |
+| Battery, state, last night, today's balance, journal, settings | Battery, state, watch battery, start/stop, settings |
 
 ---
 
@@ -58,6 +58,8 @@ after installation, with no configuration.
     ├── Sensors.kt               Health Services + accelerometer bursts
     ├── BluetoothChannel.kt      RFCOMM client towards the phone
     ├── WatchActivity.kt         watch screen
+    ├── WearSettingsActivity.kt  watch settings: battery saver, link with the phone
+    ├── WatchPreferences.kt      the watch's own options
     ├── WearBatteryView.kt       battery for a round screen
     ├── WatchState.kt            state received from the phone
     └── WearBootReceiver.kt      restarts collection after a reboot
@@ -225,13 +227,18 @@ watch ──reading (JSON, one line)────────────> phone 
 | Constant | Value | Role |
 |---|---|---|
 | `BURST_DURATION_S` | 20 s | length of an accelerometer burst (10 Hz) |
-| `BURST_INTERVAL_S` | 180 s | gap between bursts while the phone answers (300 s offline) |
-| `SEND_INTERVAL_S` | 30 s | gap between sends while the phone answers (180 s offline) |
-| `BURST_INTERVAL_ASLEEP_S` | 300 s | gap between bursts while the watch detects a night |
-| `SEND_INTERVAL_ASLEEP_S` | 300 s | gap between sends while the watch detects a night |
+| `TICK_S` | 30 s | cadence of the single service timer |
+| `BURST_INTERVAL_S` | 300 s | gap between bursts while the phone answers |
+| `BURST_INTERVAL_OFFLINE_S` | 300 s | gap between bursts while the phone does not answer |
+| `BURST_INTERVAL_ASLEEP_S` | 420 s | gap between bursts while the watch detects a night |
+| `SEND_INTERVAL_S` | 60 s | gap between sends while the phone answers |
+| `SEND_INTERVAL_OFFLINE_S` | 180 s | gap between sends while the phone does not answer |
+| `SEND_INTERVAL_ASLEEP_S` | 420 s | gap between sends while asleep |
 
-At night the watch dozes, and readings can be 9 to 36 minutes apart. The phone's
-engine is built to accept that cadence.
+At night the watch dozes, and readings are 7 to 8 minutes apart. The phone's
+engine is built to accept that cadence. No night interval may go beyond ten
+minutes: the waking detector calls a waking on two strong movements less than
+ten minutes apart, and a slower cadence would make that rule unreachable.
 
 ---
 
@@ -242,7 +249,7 @@ Verified in the sources of `health-services-client` 1.1.0: Wear OS exposes
 
 | Data | Source | Rate | Use |
 |---|---|---|---|
-| **Movement** | Android accelerometer (standard deviation of the magnitude) | 20 s bursts every 3 min | **drives the drain** |
+| **Movement** | Android accelerometer (standard deviation of the magnitude) | 20 s bursts every 5 min | **drives the drain** |
 | **Heart rate** | Health Services `HEART_RATE_BPM` | only during a burst | raises strain, detects sleep |
 | **Steps** | Health Services `STEPS` | — | **not supported** on the test watch |
 
@@ -270,26 +277,38 @@ The first version drained the watch battery. The causes found, all fixed:
 
 | Cause | Before | After |
 |---|---|---|
-| Accelerometer | ~50 Hz **continuously** | **20 s bursts every 3 min**, sensor **off** in between |
+| Accelerometer | ~50 Hz **continuously** | **20 s bursts every 5 min**, sensor **off** in between |
 | Heart-rate sensor | could stay on after a refused burst | registered **during a burst only**, always released |
 | Wake lock | 12 h `PARTIAL_WAKE_LOCK` | **none** |
 | Notification | rewritten every 10 s | at most every **5 min** |
 | Watch screen | refreshed every 3 s | every 30 s |
 | Bluetooth retry | **unbounded `connect()`** on every send | bounded 8 s, exponential back-off to 10 min |
 | Pending queue | whole file rewritten on every send | at most every 5 min |
-| Night data | a sleep state streamed all night | **one report at waking**, sampling slowed to 5 min while asleep |
+| Night data | a sleep state streamed all night | **one report at waking**, sampling slowed to 7 min while asleep |
+| Double send | the timer published an empty window right after every burst | the burst's own publish counts as the last one |
 
 The accelerometer was by far the most expensive part: moving it to bursts cuts
 its consumption by more than 70×. The settings live in `CollectionService.kt`:
 
 - `BURST_DURATION_S = 20` — length of a burst;
-- `BURST_INTERVAL_S = 180` — gap between two bursts;
-- `SEND_INTERVAL_S = 30` — gap between two sends;
-- `SEND_INTERVAL_ASLEEP_S = 300` — gap while the watch detects a night.
+- `BURST_INTERVAL_S = 300` — gap between two bursts;
+- `BURST_INTERVAL_ASLEEP_S = 420` — gap while the watch detects a night;
+- `SEND_INTERVAL_S = 60` — gap between two sends;
+- `SEND_INTERVAL_ASLEEP_S = 420` — gap while asleep.
 
 A line of a few dozen bytes over an already-open Bluetooth socket costs far less
-than a sensor: the sensor is what had to be spaced out, not the send. To cut
-consumption further, raise `BURST_INTERVAL_S` to 900.
+than a sensor: the sensor is what had to be spaced out, not the send.
+
+The interval is expressed in the geometry of the burst as well: the activity value
+is held for two thirds of the interval and then decays with a time constant equal
+to the interval. Because both are ratios, lengthening the interval **stretches**
+the curve instead of lowering the measured strain — the daily drain stays the same
+while the watch samples less often.
+
+**Battery saver** (watch settings) doubles the daytime interval and takes the
+night one to nine minutes. That is the ceiling: the waking detector needs two
+strong movements less than ten minutes apart, so a slower night cadence would
+silently stop detecting the waking.
 
 ### The night the watch died
 
@@ -316,8 +335,27 @@ one batch when the phone answers again.
   surface to pure black);
 - a **journal** screen with a plain view (one short sentence per event) and a raw
   view (technical detail), with sharing and clearing;
-- a **language picker** (system, French, English);
-- the watch stays deliberately minimal: battery, state, one button.
+- a **language picker** (system, French, English).
+
+On the watch the screen is kept to what fits a round display: the gauge, one line
+of state, the action, then the **watch's own battery** and the settings entry. It
+scrolls vertically when the content is taller than the screen, and it stays quiet:
+it redraws every 30 s.
+
+The watch has its **settings** page: **battery saver**, the state of the link with
+the phone and **Forget the phone**. Nothing else: it is meant to be read in one
+glance.
+
+### Confirmations
+
+Actions that cannot be undone are confirmed first, with the reason spelled out:
+
+| Action | Where |
+|---|---|
+| Clear the journal | phone, journal screen |
+| Stop the measurement | watch, main screen |
+| Forget the phone | watch, settings |
+| Forget the watch | phone, settings |
 
 ### Languages
 
@@ -535,10 +573,9 @@ calibration at all.
   proprietary and absent from the public API. Recharge is a single rate,
   modulated by an early-night curve and by the estimated quality, which in
   practice follows the duration of the night.
-- **The watch dozes at night**: readings can be 9 to 36 minutes apart. The
-  30-minute cap on one integration step is a compromise: it covers that cadence
-  while bounding the damage (about 6 points at worst) if the phone is killed for
-  hours.
+- **The watch dozes at night**: readings are 7 to 8 minutes apart. The 30-minute
+  cap on one integration step is a compromise: it covers that cadence while
+  bounding the damage (about 6 points at worst) if the phone is killed for hours.
 - **Watch on its charger**: still, and with no heart rate. A night needs a recent,
   real heart-rate sample, and twenty minutes off the wrist close it, so a watch on
   a table does not report a night. A watch that is worn and perfectly still

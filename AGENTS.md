@@ -158,7 +158,7 @@ encode these properties; do not weaken a test to make a change pass.
   it uses the standard deviation.
 - The engine's time base is the **phone clock**, never the watch clock. `dt` is
   clamped to `[0, maxIntegrationGapMin]`, and that cap (30 min) must stay above
-  the watch's real night cadence: it dozes and sends every 9-36 min.
+  the watch's real night cadence (one reading every 7-8 minutes).
 - Sleep is inferred, not read, and it is inferred **on the watch**: Wear OS
   exposes no sleep stages, no HRV and no skin temperature (the matching quality
   terms stay neutral). `SleepTracker` keeps the night locally and reports it
@@ -280,5 +280,16 @@ personal data).
   framing in core; runtime data and private notes ignored; the night is detected
   on the watch (`SleepTracker`) and reported once at waking, and the phone applies
   it (`applyNight`) instead of inferring sleep from the stream, with the night
-  cadence slowed to five minutes and the report persisted until acknowledged.
-- In progress / next: nothing recorded yet.
+  cadence slowed to five minutes and the report persisted until acknowledged;
+  watch battery reduced again (a burst every 5 min by day and every 7 min at
+  night, one send per burst instead of a spurious second one, service timer at
+  30 s) with a **battery saver** option, the activity decay expressed relative to
+  the burst interval so a longer interval does not lower the measured strain;
+  watch screen redesigned (gauge with an outlined percentage, watch-battery
+  badge, settings entry, vertical scrolling) with a **watch settings page**
+  (battery saver, link state, forget the phone); confirmations before clearing
+  the journal, stopping the measurement and forgetting a device, and a stop that
+  now sticks instead of being undone by the automatic start.
+- In progress / next: phase two of the owner's plan (battery curve, measurement
+  history, optional Google Drive backup) — **not started**, waiting for the
+  owner's explicit go-ahead.
