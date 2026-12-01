@@ -65,8 +65,9 @@ class BatteryService : Service() {
                 updateNotification()
                 val ageMin = (SharedState.state?.dataAgeS ?: 0.0) / 60.0
                 // A silent watch is the most common failure: say it once, not
-                // every tick.
-                if (ageMin >= 5.0 && ageMin.toInt() / 5 != lastAgeWarnedMin) {
+                // every tick. The threshold is well above the night cadence
+                // (Doze stretches it to 10-30 minutes between readings).
+                if (ageMin >= 15.0 && ageMin.toInt() / 5 != lastAgeWarnedMin) {
                     lastAgeWarnedMin = ageMin.toInt() / 5
                     Journal.log(
                         getString(R.string.journal_stale, ageMin.toInt()),
@@ -74,7 +75,7 @@ class BatteryService : Service() {
                             "readings=${SharedState.readingsReceived}",
                     )
                 }
-                if (ageMin < 5.0) lastAgeWarnedMin = -1
+                if (ageMin < 15.0) lastAgeWarnedMin = -1
             }
         }
     }

@@ -57,7 +57,7 @@ gradle :core:test :wear:assembleDebug :mobile:assembleDebug
 Versions: AGP 9.0.1, Kotlin 2.2.20, JDK 21 (`jvmToolchain(21)`), `compileSdk` 36,
 `targetSdk` 36, `minSdk` 30, Gradle 9.1.0.
 
-**Before every push:** `gradle :core:test` must pass (currently 72 tests). If you
+**Before every push:** `gradle :core:test` must pass (currently 74 tests). If you
 touch the model, add a test. If you fix a bug found in the journal, replay the
 real data in a test where practical, with **relative offsets only** (no absolute
 dates or clock times), as `SleepTrackerTest` does.
@@ -158,7 +158,8 @@ encode these properties; do not weaken a test to make a change pass.
   it uses the standard deviation.
 - The engine's time base is the **phone clock**, never the watch clock. `dt` is
   clamped to `[0, maxIntegrationGapMin]`, and that cap (30 min) must stay above
-  the watch's real night cadence (one reading every 7-8 minutes).
+  the watch's real night cadence: it samples every 7 minutes, but Doze delays the
+  timer, so readings reach the phone **10 to 30 minutes apart**.
 - Sleep is inferred, not read, and it is inferred **on the watch**: Wear OS
   exposes no sleep stages, no HRV and no skin temperature (the matching quality
   terms stay neutral). `SleepTracker` keeps the night locally and reports it
@@ -173,10 +174,15 @@ encode these properties; do not weaken a test to make a change pass.
     never open;
   - entering sleep needs a **fresh** heart-rate sample (< 15 min): no heart rate,
     no night;
-  - a waking needs a clear signal: two strong movements in a row, three strong
-    movements within a short window, a heart rate that stays elevated, a watch
-    removed for twenty minutes, or the sixteen-hour cap. One turn-over is not a
-    waking;
+  - a waking needs a clear signal: a **single walking burst**
+    (activity ≥ `wakeStrongActivity`, 3.0), two strong movements in a row
+    (within `wakeStrongRunWindowMin`), three strong movements within
+    `strongWindowMin`, a heart rate that stays elevated, a watch removed for
+    twenty minutes, or the sixteen-hour cap. One turn-over is not a waking. The
+    single-burst rule is not optional: at night Doze stretches the watch timer,
+    readings arrive 10 to 30 minutes apart, and a pair "in a row" can be
+    unreachable for a whole morning — a real night was closed four hours late,
+    with the gauge stuck at 0 % until then;
   - the report is persisted on the watch until the phone acknowledges it.
 - The phone's own streamed sleep detection (`selfDetectSleep = true`) exists only
   for the model tests; the app must not enable it, or a night would be counted
@@ -309,8 +315,19 @@ personal data).
   unavailable and nothing else changes. The client must be of type **Desktop
   app**: an *Android* client refuses both the custom scheme and loopback. The
   phone manifest declares `INTERNET`, for that screen alone.
-- In progress / next: the Drive flow has never run against a real Google Cloud
-  project (the owner's client ID is required: see the README section "Setting up
-  the Google Cloud project"). The backup is deliberately manual, with no
-  scheduled upload. The curve's resolution and retention (5 min / 60 days) are a
-  first choice, open to tuning once a few weeks of data exist.
+- Done (this session): the waking detector tolerates a dozing watch. A night was
+  reported four hours late (walking bursts at 06:37, 07:05, 07:59, report at
+  10:26) because the two-in-a-row rule waited for readings ten minutes apart,
+  which Doze makes rare; a single walking burst (`wakeStrongActivity`) now wakes
+  immediately, the run window is 20 min and the three-sample window 30 min, with
+  tests replaying that morning. The phone's night line used the sleep quality as
+  a proxy for "a night happened", so a perfect night (quality 1.0) displayed
+  "no night recorded"; it now keys on the duration. The stale threshold follows
+  the real night cadence (30 min) and the journal's silence warning is 15 min.
+  The Drive sign-in works end to end on the owner's account.
+- In progress / next: publishing the Google app for everyone (OAuth consent
+  screen still in *Testing*: 100 test users; a public release needs the app
+  published and, for the sensitive `drive.file` scope, Google's verification).
+  The backup is deliberately manual, with no scheduled upload. The curve's
+  resolution and retention (5 min / 60 days) are a first choice, open to tuning
+  once a few weeks of data exist.

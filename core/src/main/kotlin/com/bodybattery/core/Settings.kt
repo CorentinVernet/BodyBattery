@@ -149,12 +149,12 @@ data class Settings(
     /**
      * With no data for this long (minutes), the state is reported as stale.
      *
-     * It has to stay above the watch's slowest real cadence: the watch dozes at
-     * night and sends one reading every 7 to 9 minutes (a little more with the
-     * battery saver), so a five-minute threshold marked a perfectly healthy
-     * night as "stale data" for a couple of minutes out of every cycle.
+     * It has to stay above the watch's real cadence. The watch dozes at night:
+     * Doze stretches its timer, so readings measured every 7 minutes reach the
+     * phone 10 to 30 minutes apart. A shorter threshold marked a perfectly
+     * healthy night as "stale data" between two readings.
      */
-    val staleDataMinutes: Double = 12.0,
+    val staleDataMinutes: Double = 30.0,
 
     /**
      * Sleep-quality bounds.

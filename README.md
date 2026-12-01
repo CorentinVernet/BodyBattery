@@ -121,10 +121,17 @@ The watch-side rules (`SleepTracker`):
 - **entering sleep** needs 30 minutes of accumulated calm, a recent real
   heart-rate sample, and a heart rate below the limit derived from the learned
   resting rate (never below 70 bpm). The night starts when the calm started;
-- **waking** needs a clear signal: two strong movements in a row, three strong
-  movements within a short window, a heart rate that stays elevated for ten
-  minutes, a watch removed for twenty minutes, or the sixteen-hour cap. A
-  turn-over (activity 0.2-0.9) is not a waking;
+- **waking** needs a clear signal: a **single walking burst** (activity ≥ 3, which
+  no sleeper produces), two strong movements in a row, three strong movements
+  within half an hour, a heart rate that stays elevated for ten minutes, a watch
+  removed for twenty minutes, or the sixteen-hour cap. A turn-over (activity
+  0.2-0.9) is not a waking.
+
+  The single-burst rule matters: at night Doze stretches the watch's timer, so a
+  pair of readings ten minutes apart may never happen. One real morning had
+  walking bursts at 06:37, 07:05 and 07:59, and the night was closed only at
+  10:26 — because the two-in-a-row rule waited for readings 10 minutes apart.
+  Those four hours were spent at 0 %, since the recharge only lands at waking;
 - at waking the watch sends the night report and keeps it on disk until the
   phone acknowledges it.
 
@@ -241,8 +248,9 @@ watch ──reading (JSON, one line)────────────> phone 
 | `SEND_INTERVAL_OFFLINE_S` | 180 s | gap between sends while the phone does not answer |
 | `SEND_INTERVAL_ASLEEP_S` | 420 s | gap between sends while asleep |
 
-At night the watch dozes, and readings are 7 to 8 minutes apart. The phone's
-engine is built to accept that cadence. No night interval may go beyond ten
+At night the watch dozes: it samples every 7 minutes, but Doze delays its timer,
+so the readings reach the phone **10 to 30 minutes apart**. The phone's engine is
+built to accept that cadence, and so is the waking detector. No night interval may go beyond ten
 minutes: the waking detector calls a waking on two strong movements less than
 ten minutes apart, and a slower cadence would make that rule unreachable.
 
@@ -689,7 +697,7 @@ The **heart** parameters are not all in that list: max and resting heart rate co
 from the profile (`Preferences.settings()`), so from Settings if the person
 enters them, otherwise from auto-calibration.
 
-After a change, `.\build.ps1 -Tests` replays the 72 behaviour tests: the gauge
+After a change, `.\build.ps1 -Tests` replays the 74 behaviour tests: the gauge
 rises at night, falls during the day, does not saturate, does not drift, tells a
 good night from a bad one, copes with sparse readings, and works with no
 calibration at all.
@@ -728,9 +736,10 @@ calibration at all.
   proprietary and absent from the public API. Recharge is a single rate,
   modulated by an early-night curve and by the estimated quality, which in
   practice follows the duration of the night.
-- **The watch dozes at night**: readings are 7 to 8 minutes apart. The 30-minute
-  cap on one integration step is a compromise: it covers that cadence while
-  bounding the damage (about 6 points at worst) if the phone is killed for hours.
+- **The watch dozes at night**: readings arrive 10 to 30 minutes apart, because
+  Doze delays the service timer. The 30-minute cap on one integration step is a
+  compromise: it covers that cadence while bounding the damage (about 6 points at
+  worst) if the phone is killed for hours.
 - **Watch on its charger**: still, and with no heart rate. A night needs a recent,
   real heart-rate sample, and twenty minutes off the wrist close it, so a watch on
   a table does not report a night. A watch that is worn and perfectly still

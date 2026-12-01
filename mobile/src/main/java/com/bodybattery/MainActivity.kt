@@ -241,13 +241,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         // --- night ---
+        // A recorded night is shown whatever its quality is: a perfect night
+        // (quality 1.0) used to fall through to "no night recorded", which is
+        // exactly what happened after a good night.
         val dureeH = state.sleepHours
         val qualitePct = (state.sleepQuality * 100).toInt()
         if (sommeil && dureeH > 0.0) {
             tvNuit.text = getString(R.string.night_summary_current, formaterDuree(dureeH), qualitePct)
             jaugeNuit.visibility = View.VISIBLE
             jaugeNuit.progress = qualitePct
-        } else if (state.sleepQuality < 0.999) {
+        } else if (dureeH > 0.0) {
             tvNuit.text = getString(R.string.night_summary, formaterDuree(dureeH), qualitePct)
             jaugeNuit.visibility = View.VISIBLE
             jaugeNuit.progress = qualitePct

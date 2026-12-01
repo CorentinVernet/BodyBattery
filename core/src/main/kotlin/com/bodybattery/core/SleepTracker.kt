@@ -46,6 +46,17 @@ class SleepTracker(private val config: Config = Config()) {
         val stillActivity: Double = 0.10,
         /** Activity that counts as a clear movement. */
         val strongActivity: Double = 1.5,
+        /**
+         * Activity no sleeper can produce over a 20 s burst: brisk walking or
+         * running. One such reading is a waking on its own.
+         *
+         * The watch dozes at night, so its readings are 10 to 30 minutes apart.
+         * Requiring two of them in a row inside ten minutes (which is what this
+         * tracker used to do) could be unreachable for a whole morning: a real
+         * night was closed four hours after the person got up, and the gauge
+         * stayed at 0 % all that time because the recharge only lands at waking.
+         */
+        val wakeStrongActivity: Double = 3.0,
         /** Accumulated calm needed to open a night. */
         val onsetCalmMin: Double = 30.0,
         /** How far above the learned resting rate the heart counts as awake. */
@@ -56,9 +67,11 @@ class SleepTracker(private val config: Config = Config()) {
         val heartRateFreshMin: Double = 15.0,
         /** Consecutive strong movements that mean "got up". */
         val wakeStrongRun: Int = 2,
+        /** Gap allowed between the two strong movements of a waking. */
+        val wakeStrongRunWindowMin: Double = 20.0,
         /** Strong movements within [strongWindowMin] that also mean "got up". */
         val wakeStrongSamples: Int = 3,
-        val strongWindowMin: Double = 20.0,
+        val strongWindowMin: Double = 30.0,
         val strongSpanMin: Double = 5.0,
         /** A heart rate that stays above the limit this long is a waking. */
         val wakeHeartRateSustainMin: Double = 10.0,
@@ -123,6 +136,8 @@ class SleepTracker(private val config: Config = Config()) {
 
         val still = sample.activity < config.stillActivity
         val strong = sample.activity >= config.strongActivity
+        // Walking pace, sustained for a whole burst: no sleeper does that.
+        val veryStrong = sample.activity >= config.wakeStrongActivity
         val heartRateFresh = lastHrMs > 0L &&
             (t - lastHrMs) / 60000.0 <= config.heartRateFreshMin
         val limit = maxOf(
@@ -158,7 +173,7 @@ class SleepTracker(private val config: Config = Config()) {
         if (still) stillSamples++
 
         if (strong) {
-            strongRun = if (dtMin <= 10.0) strongRun + 1 else 1
+            strongRun = if (dtMin <= config.wakeStrongRunWindowMin) strongRun + 1 else 1
             strongTimes.addLast(t)
             pruneStrongTimes(t)
         } else {
@@ -173,6 +188,7 @@ class SleepTracker(private val config: Config = Config()) {
             0.0
         }
         val waking = nightMin >= config.maxNightHours * 60.0 ||
+            veryStrong ||
             (offWristSinceMs > 0L &&
                 (t - offWristSinceMs) / 60000.0 >= config.offWristWakeMin) ||
             (elevatedSinceMs > 0L &&

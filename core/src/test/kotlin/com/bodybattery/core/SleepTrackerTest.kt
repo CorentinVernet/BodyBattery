@@ -137,4 +137,55 @@ class SleepTrackerTest {
         assertTrue(report.durationMin >= 60.0, "the restored night must keep its duration")
         assertTrue(report.quality in 0.30..1.0, "the quality must stay normalised")
     }
+
+    /**
+     * A single walking burst ends the night on its own.
+     *
+     * The watch dozes: at night its readings are 10 to 30 minutes apart, so the
+     * pair of strong movements this tracker used to require may never happen.
+     * A real morning had walking bursts at 06:37, 07:05 and 07:59, and the night
+     * was only closed at 10:26 — four hours of gauge at 0 %.
+     */
+    @Test
+    fun `one walking burst ends the night at once`() {
+        val tracker = SleepTracker()
+        val minute = openNight(tracker)
+
+        val report = tracker.add(sample(minute, 70.0, 4.2))
+
+        val night = assertNotNull(report, "walking pace for a whole burst is a waking")
+        assertTrue(night.durationMin >= 60.0, "the night must keep its duration")
+        assertFalse(tracker.isAsleep(), "the tracker must be awake after the report")
+    }
+
+    @Test
+    fun `a waking is found even when the watch only reports every 25 minutes`() {
+        val tracker = SleepTracker()
+        var minute = 0.0
+        // Onset: calm, every minute, until the night opens.
+        while (!tracker.isAsleep() && minute < 200.0) {
+            tracker.add(sample(minute, 60.0, 0.03))
+            minute += 1.0
+        }
+        assertTrue(tracker.isAsleep(), "the night must open first")
+
+        // The night, as the watch really reports it: one sample every 25 min.
+        var report: SleepReport? = null
+        repeat(12) {
+            report = tracker.add(sample(minute, 58.0, 0.03))
+            minute += 25.0
+        }
+        assertNull(report, "a still night must not end on its own")
+
+        // Getting up: a walking burst, 25 minutes after the previous reading.
+        report = tracker.add(sample(minute, 82.0, 4.6))
+        val night = assertNotNull(
+            report,
+            "the waking must be detected at the first walking burst, not hours later",
+        )
+        assertTrue(
+            night.durationMin in 200.0..400.0,
+            "the night must keep its real length (got ${night.durationMin} min)",
+        )
+    }
 }
