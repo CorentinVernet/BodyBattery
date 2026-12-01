@@ -1,0 +1,101 @@
+name: Build
+
+# Tests on every push, and two installable APKs attached to every release.
+#
+# The Google Drive backup is optional: when the repository has DRIVE_CLIENT_ID
+# and DRIVE_CLIENT_SECRET secrets, they are injected into local.properties (never
+# committed). Without them the build is complete and the backup screen simply
+# says it is not configured.
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ "v*" ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Core tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.1.0"
+      - name: Unit tests
+        run: gradle :core:test --console=plain
+
+  apks:
+    name: Debug APKs
+    needs: test
+    runs-on: ubuntu-latest
+    # Writing a release needs more than the read-only default.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.1.0"
+
+      - name: Configure the build
+        env:
+          DRIVE_CLIENT_ID: ${{ secrets.DRIVE_CLIENT_ID }}
+          DRIVE_CLIENT_SECRET: ${{ secrets.DRIVE_CLIENT_SECRET }}
+        run: |
+          {
+            echo "sdk.dir=${ANDROID_HOME}"
+            if [ -n "${DRIVE_CLIENT_ID}" ]; then
+              echo "drive.clientId=${DRIVE_CLIENT_ID}"
+              echo "drive.clientSecret=${DRIVE_CLIENT_SECRET}"
+            fi
+          } > local.properties
+
+      - name: Build both APKs
+        run: gradle :wear:assembleDebug :mobile:assembleDebug --console=plain
+
+      - name: Keep the APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: body-battery-apks
+          path: |
+            wear/build/outputs/apk/debug/wear-debug.apk
+            mobile/build/outputs/apk/debug/mobile-debug.apk
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            wear/build/outputs/apk/debug/wear-debug.apk
+            mobile/build/outputs/apk/debug/mobile-debug.apk
+          body: |
+            Two APKs are attached:
+
+            - `mobile-debug.apk` — the phone (`com.bodybattery`);
+            - `wear-debug.apk` — the watch (`com.bodybattery.wear`).
+
+            Install the phone one on the phone and the watch one on the watch
+            (`adb install -r <file>`), then open each app once.
+
+            Every release is signed with the build machine's debug key, which is
+            regenerated on each run: **uninstall the previous version before
+            installing a newer release**, otherwise Android refuses the update.
+
+            The optional Google Drive backup only works if this build was made
+            with a Google Cloud client id (see the README): otherwise the screen
+            says it is not configured and everything else works.

@@ -447,9 +447,14 @@ opens a socket.
 
 ## Setting up the Google Cloud project
 
-The backup needs an OAuth client that belongs to **your** Google Cloud project.
-The client ID is not a secret, but it is personal, so it stays out of the
-repository and is injected at build time.
+The backup is optional: **skip this section entirely if you just want to use the
+app**. Everything else — gauge, night, history, export and import — works
+without any account and without any network.
+
+You need this only if you want the optional Drive copy, and the setup belongs to
+**your** project: the client id is not a secret but it is personal, so it stays
+out of the repository and is injected at build time (from `local.properties`, or
+from the repository secrets in the GitHub workflow).
 
 ### 1. Create the project and the API
 
@@ -567,6 +572,35 @@ The two APKs are written to
 ---
 
 ## Installing
+
+### From a release, without building anything
+
+Every tagged release attaches the two APKs, so using the app does **not**
+require the build steps below.
+
+1. **Phone**: download `mobile-debug.apk` and open it. Android asks to allow
+   installing from that app (browser or file manager) the first time.
+2. **Watch**: install `wear-debug.apk` with adb, which stays the reliable way on
+   Wear OS:
+
+```sh
+adb -s <WATCH> install -r wear-debug.apk
+```
+
+3. **Open each app once**: the phone asks for notifications and Bluetooth, the
+   watch for the heart-rate permissions. Collection starts by itself.
+4. Within about thirty seconds the percentage appears on both screens.
+
+Each release is signed with the build machine's debug key, which is regenerated
+on every run: **uninstall the previous version before installing a newer
+release**, otherwise Android refuses the update. Build with your own keystore if
+you want the updates to apply in place.
+
+The **Google Drive backup is optional**: a release built without a Google Cloud
+client says "Backup unavailable" and everything else works. The section
+[Setting up the Google Cloud project](#setting-up-the-google-cloud-project)
+explains how to add one to your own build — it stays in your account, and each
+person who uses it stores their data in their own Drive.
 
 ### Requirements
 
