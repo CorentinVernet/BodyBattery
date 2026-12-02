@@ -43,8 +43,35 @@ class WatchPreferences(context: Context) {
             prefs.edit().putBoolean(KEY_STOPPED, value).apply()
         }
 
-    private companion object {
-        const val KEY_BATTERY_SAVER = "battery_saver"
-        const val KEY_STOPPED = "stopped_by_user"
+    /**
+     * Minutes between two automatic syncs.
+     *
+     * The radio is what costs the most once the sensors are in bursts: sending
+     * every reading kept Bluetooth busy all day. The default is two hours, and
+     * a manual sync (phone or watch screen) always overrides it.
+     */
+    var syncIntervalMin: Long
+        get() = prefs.getLong(KEY_SYNC_INTERVAL, DEFAULT_SYNC_INTERVAL_MIN)
+        set(value) {
+            prefs.edit()
+                .putLong(KEY_SYNC_INTERVAL, value.coerceIn(MIN_SYNC_INTERVAL_MIN, MAX_SYNC_INTERVAL_MIN))
+                .apply()
+        }
+
+    /** Durations offered by the settings screen, in minutes. */
+    val syncIntervalChoices: List<Long> get() = SYNC_INTERVAL_CHOICES
+
+    companion object {
+        /** Two hours: the interval the app ships with. */
+        const val DEFAULT_SYNC_INTERVAL_MIN = 120L
+        const val MIN_SYNC_INTERVAL_MIN = 15L
+        const val MAX_SYNC_INTERVAL_MIN = 12L * 60L
+
+        /** What the settings screen offers. */
+        val SYNC_INTERVAL_CHOICES = listOf(30L, 60L, 120L, 180L, 360L)
+
+        private const val KEY_BATTERY_SAVER = "battery_saver"
+        private const val KEY_STOPPED = "stopped_by_user"
+        private const val KEY_SYNC_INTERVAL = "sync_interval_min"
     }
 }

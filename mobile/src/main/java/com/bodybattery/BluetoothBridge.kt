@@ -41,6 +41,11 @@ class BluetoothBridge(
     private val onReading: (Reading) -> Unit,
     private val onSleep: (SleepReport) -> Unit,
     private val stateJson: () -> String,
+    /**
+     * Called when the watch says its batch is complete, before the answer is
+     * written: the reply then carries the state **after** the whole batch.
+     */
+    private val onBatchEnd: () -> Unit = {},
 ) {
 
     private val uuid: UUID = UUID.fromString(Protocol.BLUETOOTH_UUID)
@@ -220,6 +225,9 @@ class BluetoothBridge(
                 lastLineAt.set(System.currentTimeMillis())
                 if (line.isBlank()) continue
                 if (line == Protocol.END_OF_BATCH) {
+                    // Apply what was buffered before answering, so the watch
+                    // receives the level of the batch it just sent.
+                    onBatchEnd()
                     writer.write(stateJson() + "\n")
                     writer.flush()
                     continue

@@ -34,6 +34,10 @@
     <string name="measurement">Measurement</string>
     <string name="battery_saver">Battery saver</string>
     <string name="battery_saver_desc">Fewer samples: longer battery, slower reaction.</string>
+    <string name="sync_interval">Sync</string>
+    <string name="sync_interval_desc">Automatic sync every two hours by default. A manual sync always works immediately.</string>
+    <string name="interval_minutes">%1$d min</string>
+    <string name="interval_hours">%1$d h</string>
     <string name="phone">Phone</string>
     <string name="phone_linked">Linked to your phone</string>
     <string name="phone_not_linked">Not linked yet</string>

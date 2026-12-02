@@ -2,10 +2,12 @@ package com.bodybattery.wear
 
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.view.View
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 
@@ -24,6 +26,7 @@ class WearSettingsActivity : AppCompatActivity() {
     private lateinit var tvTelephone: TextView
     private lateinit var switchEconomie: SwitchCompat
     private lateinit var boutonOubli: Button
+    private lateinit var tvSyncValue: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,11 +39,14 @@ class WearSettingsActivity : AppCompatActivity() {
         tvTelephone = findViewById(R.id.ws_telephone)
         switchEconomie = findViewById(R.id.ws_economie)
         boutonOubli = findViewById(R.id.ws_oubli)
+        tvSyncValue = findViewById(R.id.ws_sync_value)
 
         findViewById<ImageButton>(R.id.ws_retour).setOnClickListener { finish() }
 
         switchEconomie.isChecked = prefs.batterySaver
         switchEconomie.setOnCheckedChangeListener { _, checked -> prefs.batterySaver = checked }
+
+        findViewById<View>(R.id.ws_ligne_sync).setOnClickListener { choisirIntervalle() }
 
         boutonOubli.setOnClickListener { confirmerOubli() }
 
@@ -70,6 +76,36 @@ class WearSettingsActivity : AppCompatActivity() {
         boutonOubli.alpha = if (lie) 1f else 0.4f
 
         switchEconomie.isChecked = prefs.batterySaver
+
+        tvSyncValue.text = intervalLabel(prefs.syncIntervalMin)
+    }
+
+    /** "30 min", "2 h": what the row shows. */
+    private fun intervalLabel(minutes: Long): String = if (minutes < 60L) {
+        getString(R.string.interval_minutes, minutes.toInt())
+    } else {
+        getString(R.string.interval_hours, (minutes / 60L).toInt())
+    }
+
+    /**
+     * Picks how often the watch syncs on its own.
+     *
+     * A manual sync is never blocked by this: it is the automatic cycle that the
+     * setting spaces out.
+     */
+    private fun choisirIntervalle() {
+        val choices = prefs.syncIntervalChoices
+        val labels = choices.map { intervalLabel(it) }.toTypedArray()
+        val current = choices.indexOfFirst { it == prefs.syncIntervalMin }.coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.sync_interval)
+            .setSingleChoiceItems(labels, current) { dialog, which ->
+                prefs.syncIntervalMin = choices[which]
+                tvSyncValue.text = intervalLabel(prefs.syncIntervalMin)
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     /**

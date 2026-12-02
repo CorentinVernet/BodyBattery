@@ -157,6 +157,17 @@
     <string name="import_failed">Import failed: %1$s</string>
     <string name="journal_export">Data exported</string>
     <string name="journal_import">Data imported</string>
+    <string name="journal_sync_started">Sync requested (%1$s)</string>
+    <string name="journal_sync_done">Sync finished: %1$d readings</string>
+    <string name="journal_sync_failed">Sync failed: %1$s</string>
+    <string name="journal_sync_count">%1$d readings</string>
+
+    <!-- Sync -->
+    <string name="sync">Sync</string>
+    <string name="sync_in_progress">Syncing with the watch…</string>
+    <string name="sync_done">Synced: %1$d readings</string>
+    <string name="sync_done_empty">Already up to date</string>
+    <string name="sync_failed">Sync failed: %1$s</string>
 
     <!-- Google Drive backup (optional) -->
     <string name="drive_title">Google Drive backup</string>

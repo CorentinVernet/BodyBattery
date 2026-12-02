@@ -15,6 +15,11 @@ package com.bodybattery.core
  * @param watchWorn false when the sensor reports that the watch is not on the
  *        wrist: heart rate is then absent, which is not a failure and deserves
  *        to be explained on screen.
+ * @param watchBattery charge of the **watch's own** battery in percent, -1 when
+ *        unknown. It is the thing the app drains, so it is worth carrying.
+ * @param syncIntervalMin interval the watch uses between two automatic syncs, in
+ *        minutes, 0 when unknown. The phone needs it to know how long a silence
+ *        is still normal.
  */
 data class Reading(
     val watchTimeMs: Long,
@@ -25,6 +30,8 @@ data class Reading(
     val durationS: Double = 10.0,
     val skinTemperature: Double = Double.NaN,
     val watchWorn: Boolean = true,
+    val watchBattery: Int = -1,
+    val syncIntervalMin: Long = 0L,
 ) {
     /** rmssd computed over the available RR intervals, 0 if too few. */
     val rmssd: Double

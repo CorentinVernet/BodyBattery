@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.core.app.ActivityCompat
@@ -51,6 +52,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvTrend: TextView
     private lateinit var chartToday: TrendChartView
     private lateinit var tvChartEmpty: TextView
+    private lateinit var syncProgress: LinearProgressIndicator
 
     /** Last time the small curve was rebuilt: it only moves every five minutes. */
     private var lastChartRenderMs = 0L
@@ -63,6 +65,11 @@ class MainActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
 
     private val auditeur: (BatteryState?) -> Unit = { state -> runOnUiThread { afficher(state) } }
+
+    /** Told when a sync ends, to confirm it on screen. */
+    private val auditeurSync: (SyncSummary) -> Unit = { summary ->
+        runOnUiThread { afficherFinSync(summary) }
+    }
 
     private val rafraichisseur = object : Runnable {
         override fun run() {
@@ -96,6 +103,7 @@ class MainActivity : AppCompatActivity() {
         tvTrend = findViewById(R.id.tv_trend_value)
         chartToday = findViewById(R.id.chart_today)
         tvChartEmpty = findViewById(R.id.tv_chart_empty)
+        syncProgress = findViewById(R.id.sync_progress)
         // The small card has no room for scales: the curve alone is readable.
         chartToday.showAxis = false
         findViewById<View>(R.id.chart_card).setOnClickListener { openHistory() }
@@ -104,6 +112,10 @@ class MainActivity : AppCompatActivity() {
         toolbar.inflateMenu(R.menu.menu_principal)
         toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                R.id.action_sync -> {
+                    demanderSync("phone screen")
+                    true
+                }
                 R.id.action_parametres -> {
                     startActivity(Intent(this, SettingsActivity::class.java))
                     true
@@ -136,6 +148,10 @@ class MainActivity : AppCompatActivity() {
         // Returning from the history may have changed the data: redraw it.
         lastChartRenderMs = 0L
         SharedState.addListener(auditeur)
+        SharedState.addSyncListener(auditeurSync)
+        // Opening the screen asks for fresh data when what is displayed is old:
+        // the watch syncs every two hours on its own.
+        demanderSyncSiBesoin()
         SharedState.refresh()
         afficher(SharedState.state)
         handler.removeCallbacks(rafraichisseur)
@@ -145,7 +161,39 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         SharedState.removeListener(auditeur)
+        SharedState.removeSyncListener(auditeurSync)
         handler.removeCallbacks(rafraichisseur)
+    }
+
+    /**
+     * Asks for a sync when the displayed data is older than two minutes.
+     *
+     * Opening the app is a request for current data: waiting for the next
+     * two-hourly cycle would show a level from the morning all day.
+     */
+    private fun demanderSyncSiBesoin() {
+        val last = SharedState.lastReceivedAtMs
+        val ageMs = System.currentTimeMillis() - last
+        if (last == 0L || ageMs > OPEN_SYNC_INTERVAL_MS) {
+            demanderSync("open")
+        }
+    }
+
+    private fun demanderSync(trigger: String) {
+        BatteryService.requestSyncNow(this, trigger)
+        syncProgress.visibility = View.VISIBLE
+    }
+
+    /** Confirmation of the end of a sync, on screen and in words. */
+    private fun afficherFinSync(summary: SyncSummary) {
+        syncProgress.visibility = View.GONE
+        val text = when {
+            !summary.ok -> getString(R.string.sync_failed, summary.detail)
+            summary.readings > 0 -> getString(R.string.sync_done, summary.readings)
+            else -> getString(R.string.sync_done_empty)
+        }
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+        afficher(SharedState.state)
     }
 
     private fun startService() {
@@ -201,6 +249,7 @@ class MainActivity : AppCompatActivity() {
     private fun afficher(state: BatteryState?) {
         tvDetail.visibility = if (prefs.showTechnicalDetails) View.VISIBLE else View.GONE
         tvDiag.visibility = if (prefs.showTechnicalDetails) View.VISIBLE else View.GONE
+        syncProgress.visibility = if (SharedState.syncInProgress) View.VISIBLE else View.GONE
         afficherCourbe()
 
         if (state == null || state.updatedAtMs == 0L) {
@@ -305,8 +354,10 @@ class MainActivity : AppCompatActivity() {
 
         // --- link ---
         // Bluetooth is the only transport now, so a recent reading means the
-        // Bluetooth socket is alive.
-        val recent = state.dataAgeS in 0.0..120.0
+        // Bluetooth socket is alive. "Recent" follows the watch's own sync
+        // interval: between two two-hourly syncs the watch is not unreachable,
+        // it is simply quiet.
+        val recent = state.dataReceived
         tvLiaison.text = if (recent) getString(R.string.connection_bluetooth)
         else getString(R.string.connection_none)
         statusDot.backgroundTintList = ContextCompat.getColorStateList(
@@ -346,5 +397,10 @@ class MainActivity : AppCompatActivity() {
         val hasData = chartToday.hasData
         chartToday.visibility = if (hasData) View.VISIBLE else View.GONE
         tvChartEmpty.visibility = if (hasData) View.GONE else View.VISIBLE
+    }
+
+    private companion object {
+        /** A sync is asked for when the screen opens with data older than this. */
+        const val OPEN_SYNC_INTERVAL_MS = 2 * 60_000L
     }
 }

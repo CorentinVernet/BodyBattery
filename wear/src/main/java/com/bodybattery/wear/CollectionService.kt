@@ -5,15 +5,19 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
+import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.bodybattery.core.Reading
 import com.bodybattery.core.SleepReport
 import com.bodybattery.core.SleepTracker
 import com.bodybattery.core.SleepTrackerState
+import com.bodybattery.core.SyncAck
 import com.bodybattery.core.readingFromJson
 import com.bodybattery.core.sleepReportFromJson
 import com.bodybattery.core.stateFromJson
@@ -44,8 +48,33 @@ class CollectionService : Service() {
     /** Bluetooth socket to the phone. */
     private val bluetooth by lazy { BluetoothChannel(this, pairing) }
 
-    /** Watch-only options (battery saver). */
+    /** Watch-only options (battery saver, sync interval). */
     private val preferences by lazy { WatchPreferences(this) }
+
+    /** Listens for a sync request from the phone: the watch opens the other channel. */
+    private var syncServer: SyncServer? = null
+
+    /** Last sync, whatever started it, and what started it. */
+    private var lastSyncMs = 0L
+    private var lastSyncTrigger = ""
+
+    /**
+     * When the next automatic sync is due.
+     *
+     * Kept apart from [lastSyncMs] so that a failed sync can be retried soon
+     * without pretending the interval elapsed.
+     */
+    private var nextSyncAtMs = 0L
+
+    /** Last sync asked for by hand: a manual request must not be blocked by an automatic one. */
+    private var lastManualSyncMs = 0L
+
+    /** When the previous reading was queued, to describe the window it covers. */
+    private var lastQueuedAtMs = 0L
+
+    /** Night report retries: when to try again, and how far the schedule has gone. */
+    private var nightRetryAtMs = 0L
+    private var nightRetryStep = 0
 
     /** Detects the night locally, so it can be reported once at waking. */
     private val sleepTracker = SleepTracker()
@@ -119,11 +148,28 @@ class CollectionService : Service() {
         // watch battery.
         executor.scheduleWithFixedDelay({ tick() }, TICK_S, TICK_S, TimeUnit.SECONDS)
 
+        // The phone may ask for a sync at any time; the watch only listens.
+        syncServer = SyncServer(
+            context = this,
+            pairing = pairing,
+            onRequest = { trigger -> requestSync(trigger) },
+            describe = { syncAck() },
+        ).also { it.start() }
+
         WatchState.collecteEnCours = true
-        Log.i(TAG, "collection started (Bluetooth only, tick every ${TICK_S}s)")
+        Log.i(
+            TAG,
+            "collection started (tick ${TICK_S}s, sync every ${preferences.syncIntervalMin} min)",
+        )
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_SYNC) {
+            // Opening the watch screen asks for the newest data straight away.
+            requestSync(intent.getStringExtra(EXTRA_TRIGGER) ?: "watch")
+        }
+        return START_STICKY
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -136,7 +182,15 @@ class CollectionService : Service() {
             val connected = now - lastSuccessMs < CONNECTED_WINDOW_MS
             val asleep = sleepTracker.isAsleep()
 
-            // While the body sleeps the watch needs fewer samples and sends:
+            // A night waiting for the phone is retried on its own schedule: with
+            // a long sync interval, waiting for the next cycle would hide the
+            // night for hours.
+            if (pendingSleep != null && now >= nightRetryAtMs) {
+                sendPendingSleep()
+                return
+            }
+
+            // While the body sleeps the watch needs fewer samples:
             // enough to detect the waking, not enough to keep the radio busy.
             val burstEvery = burstIntervalSeconds(connected, asleep)
             if (now - lastBurstAtMs >= burstEvery * 1000L) {
@@ -144,10 +198,10 @@ class CollectionService : Service() {
                 return
             }
 
-            val sendEvery = sendIntervalSeconds(connected, asleep)
-            if (now - lastPublishMs >= sendEvery * 1000L) {
-                lastPublishMs = now
-                publishWindow()
+            // The wireless link only wakes up on this schedule: the burst above
+            // keeps measuring, the sync is what costs the radio.
+            if (now >= nextSyncAtMs) {
+                syncNow("scheduled", force = false)
             }
         } catch (e: Exception) {
             Log.w(TAG, "tick failed: ${e.message}")
@@ -178,11 +232,51 @@ class CollectionService : Service() {
         }
     }
 
-    /** Gap between two sends: the radio is the other cost of the measurement. */
-    private fun sendIntervalSeconds(connected: Boolean, asleep: Boolean): Long = when {
-        !connected -> SEND_INTERVAL_OFFLINE_S
-        asleep -> SEND_INTERVAL_ASLEEP_S
-        else -> SEND_INTERVAL_S
+    /**
+     * One sync: queue the current window, then push everything waiting.
+     *
+     * Runs on the collection thread, which is what guarantees that two syncs can
+     * never be in flight at once (the phone's request is posted with
+     * [requestSync]).
+     */
+    private fun syncNow(trigger: String, force: Boolean) {
+        val now = System.currentTimeMillis()
+        val spacing = if (force) MANUAL_SYNC_COALESCE_MS else AUTO_SYNC_SPACING_MS
+        val since = if (force) now - lastManualSyncMs else now - lastSyncMs
+        if (since in 0 until spacing) {
+            Log.i(TAG, "sync '$trigger' coalesced (another one just ran)")
+            return
+        }
+        lastSyncMs = now
+        if (force) lastManualSyncMs = now
+        lastSyncTrigger = trigger
+        nextSyncAtMs = now + preferences.syncIntervalMin * 60_000L
+        WatchState.lastMessage = "Sync ($trigger)"
+        Log.i(TAG, "sync '$trigger' started")
+        publishWindow(flush = true)
+        Log.i(TAG, "sync '$trigger' finished in ${System.currentTimeMillis() - now} ms")
+    }
+
+    /** A sync asked for by hand: the watch screen, or the phone over [SyncServer]. */
+    fun requestSync(trigger: String) {
+        if (!::executor.isInitialized) return
+        executor.execute { syncNow(trigger, force = true) }
+    }
+
+    /** The answer to a phone request: what is waiting and what the watch is set to. */
+    private fun syncAck(): SyncAck = SyncAck(
+        accepted = true,
+        queued = queueSize(),
+        intervalMin = preferences.syncIntervalMin,
+        watchBattery = watchBatteryPercent(),
+    )
+
+    /** Charge of the watch's own battery, -1 when the system does not expose it. */
+    private fun watchBatteryPercent(): Int = try {
+        val manager = getSystemService(BatteryManager::class.java)
+        manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 } ?: -1
+    } catch (_: Exception) {
+        -1
     }
 
     /** One accelerometer burst, with heart rate sampled alongside. */
@@ -199,7 +293,7 @@ class CollectionService : Service() {
                     currentActivity = mean
                     lastBurstAtMs = System.currentTimeMillis()
                 }
-                executor.execute { publishWindow() }
+                executor.execute { publishWindow(flush = false) }
             }
         }
     }
@@ -227,13 +321,25 @@ class CollectionService : Service() {
         return decayed.coerceAtLeast(RESTING_ACTIVITY)
     }
 
-    private fun publishWindow() {
+    /**
+     * Queues the window that just ended.
+     *
+     * @param flush true at sync time (push everything to the phone), false after
+     *        a burst (only queue it: sending is the expensive part, and it now
+     *        happens on the sync schedule). This split is what lets the watch
+     *        keep measuring at full resolution while the radio sleeps.
+     */
+    private fun publishWindow(flush: Boolean) {
         val now = System.currentTimeMillis()
         // The publish that follows a burst counts as the last one: without this
         // the timer published a second, empty window right after every burst,
         // doubling the radio traffic for nothing.
         lastPublishMs = now
         WatchState.montreNonPortee = !watchWornNow()
+
+        val battery = watchBatteryPercent()
+        val intervalMin = preferences.syncIntervalMin
+        val windowS = if (lastQueuedAtMs == 0L) 0.0 else (now - lastQueuedAtMs) / 1000.0
 
         val reading: Reading? = synchronized(lock) {
             if (currentActivity < 0.0 && heartRateCount == 0) {
@@ -253,12 +359,10 @@ class CollectionService : Service() {
                     rr = emptyList(),          // not exposed by Wear OS
                     activity = effectiveActivity(now),
                     steps = 0, // steps are not collected any more: field kept for the protocol
-                    durationS = if (sleepTracker.isAsleep()) {
-                        SEND_INTERVAL_ASLEEP_S.toDouble()
-                    } else {
-                        SEND_INTERVAL_S.toDouble()
-                    },
+                    durationS = windowS.coerceIn(0.0, MAX_WINDOW_S),
                     watchWorn = watchWornNow(),
+                    watchBattery = battery,
+                    syncIntervalMin = intervalMin,
                 )
                 heartRateSum = 0.0
                 heartRateCount = 0
@@ -267,8 +371,10 @@ class CollectionService : Service() {
         }
         if (reading == null) {
             Log.d(TAG, "empty window: no burst, heart rate or steps received")
+            if (flush) flushQueue()
             return
         }
+        lastQueuedAtMs = now
         // Health values: debug builds only.
         if (BuildConfig.DEBUG) {
             Log.d(
@@ -291,6 +397,10 @@ class CollectionService : Service() {
         )
         if (report != null) {
             pendingSleep = report
+            // The night does not wait for the next sync: it is the one thing the
+            // person wants the moment they wake up.
+            nightRetryAtMs = 0L
+            nightRetryStep = 0
             WatchState.lastMessage = "Night recorded"
             Log.i(TAG, "night recorded: ${"%.1f".format(report.durationHours)} h")
         }
@@ -300,7 +410,7 @@ class CollectionService : Service() {
             queue.addLast(reading)
             while (queue.size > MAX_PENDING) queue.removeFirst()
         }
-        flushQueue()
+        if (flush) flushQueue()
         saveQueue()
         updateNotification(reading)
     }
@@ -348,12 +458,23 @@ class CollectionService : Service() {
             acknowledged += sent
             WatchState.majEnvoi(packetsSent)
             WatchState.updateAcknowledged(acknowledged)
+            // Tell the phone the batch is complete: it then applies everything
+            // it buffered and answers with the up-to-date state, which is the
+            // one the watch displays.
+            val endAnswer = bluetooth.send(com.bodybattery.core.Protocol.END_OF_BATCH)
+            if (endAnswer != null) {
+                stateFromJson(endAnswer)?.let { WatchState.majEtat(it) }
+            }
             WatchState.lastMessage = "$sent received over Bluetooth"
-            Log.i(TAG, "sent $sent reading(s) over Bluetooth")
+            Log.i(TAG, "sync '$lastSyncTrigger': sent $sent reading(s)")
         } else {
             offlinePackets += batch.size
             WatchState.majHorsLigne(offlinePackets)
             WatchState.lastMessage = "${bluetooth.status()}, ${queueSize()} pending"
+            // Do not wait a whole interval to try again: the phone was simply
+            // out of range for a moment.
+            nextSyncAtMs = System.currentTimeMillis() + RETRY_AFTER_FAILURE_MS
+            Log.i(TAG, "sync '$lastSyncTrigger' failed, ${queueSize()} reading(s) pending")
             Log.i(TAG, "Bluetooth unavailable, ${queueSize()} reading(s) pending")
         }
     }
@@ -368,13 +489,24 @@ class CollectionService : Service() {
         val report = pendingSleep ?: return
         val answer = bluetooth.send(report.toJson())
         if (answer == null) {
-            WatchState.lastMessage = "Night pending, ${bluetooth.status()}"
+            // Spaced retries rather than polling: the night is the one thing the
+            // person wants at waking, but a dead link must not wake the radio
+            // every minute for it.
+            val delayMin = NIGHT_RETRY_MINUTES[
+                nightRetryStep.coerceIn(0, NIGHT_RETRY_MINUTES.lastIndex),
+            ]
+            nightRetryStep = (nightRetryStep + 1).coerceAtMost(NIGHT_RETRY_MINUTES.size)
+            nightRetryAtMs = System.currentTimeMillis() + delayMin * 60_000L
+            WatchState.lastMessage = "Night pending, retry in ${delayMin}min"
+            Log.i(TAG, "night report failed (${bluetooth.status()}), retry in $delayMin min")
             return
         }
         lastSuccessMs = System.currentTimeMillis()
         val state = stateFromJson(answer) ?: return
         WatchState.majEtat(state)
         pendingSleep = null
+        nightRetryAtMs = 0L
+        nightRetryStep = 0
         saveSleepState(force = true)
         WatchState.lastMessage = "Night sent"
         Log.i(TAG, "night report sent")
@@ -558,6 +690,11 @@ class CollectionService : Service() {
             sensors.stop()
         } catch (_: Exception) {
         }
+        try {
+            syncServer?.stop()
+        } catch (_: Exception) {
+        }
+        syncServer = null
         bluetooth.close()
         executor.shutdownNow()
         Log.i(TAG, "collection stopped")
@@ -605,15 +742,6 @@ class CollectionService : Service() {
          */
         const val BURST_INTERVAL_ASLEEP_SAVER_S = 540L
 
-        /** Send interval while the phone answers. */
-        const val SEND_INTERVAL_S = 60L
-
-        /** Send interval when it does not, so the radio rests. */
-        const val SEND_INTERVAL_OFFLINE_S = 180L
-
-        /** Send interval while asleep: the night is reported once, at waking. */
-        const val SEND_INTERVAL_ASLEEP_S = 420L
-
         /**
          * Part of the burst interval during which the activity is used as-is.
          *
@@ -623,11 +751,32 @@ class CollectionService : Service() {
          */
         const val BURST_HOLD_RATIO = 2.0 / 3.0
 
+        /** Longest window a reading may describe, in seconds. */
+        const val MAX_WINDOW_S = 3_600.0
+
         /** Activity floor once a burst has faded: sitting still, not zero. */
         const val RESTING_ACTIVITY = 0.06
 
         /** How long a successful send keeps the link considered alive. */
         const val CONNECTED_WINDOW_MS = 300_000L
+
+        /** Retry delay after a sync that could not reach the phone. */
+        const val RETRY_AFTER_FAILURE_MS = 5 * 60_000L
+
+        /** Two automatic syncs closer than this are coalesced. */
+        const val AUTO_SYNC_SPACING_MS = 30_000L
+
+        /** Two manual syncs closer than this are coalesced (the phone and the screen can both ask). */
+        const val MANUAL_SYNC_COALESCE_MS = 10_000L
+
+        /**
+         * Spaced retries for a night report that could not be delivered.
+         *
+         * In minutes: the first attempts are close because the link usually comes
+         * back within a minute, then they spread out so a long outage does not
+         * wake the radio every minute.
+         */
+        val NIGHT_RETRY_MINUTES = longArrayOf(1, 2, 5, 10, 20, 30)
 
         /** Minimum gap between two on-disk copies of the pending queue. */
         const val SAVE_INTERVAL_MS = 5 * 60_000L
@@ -642,6 +791,26 @@ class CollectionService : Service() {
         const val MAX_BATCH = 200
 
         const val NOTIFICATION_ID = 7
+
+        /** Action asking an already running service for an immediate sync. */
+        const val ACTION_SYNC = "com.bodybattery.wear.action.SYNC"
+        const val EXTRA_TRIGGER = "trigger"
+
+        /**
+         * Asks the collection for a sync now, creating the service if needed.
+         *
+         * Used by the watch screen: opening the app should show real data, not
+         * the one from the last two-hourly cycle.
+         */
+        fun requestSyncNow(context: Context, trigger: String) {
+            val intent = Intent(context, CollectionService::class.java)
+                .setAction(ACTION_SYNC)
+                .putExtra(EXTRA_TRIGGER, trigger)
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (_: Exception) {
+            }
+        }
 
         /** Private storage of the night in progress and of the pending report. */
         const val SLEEP_PREFS = "sleep"

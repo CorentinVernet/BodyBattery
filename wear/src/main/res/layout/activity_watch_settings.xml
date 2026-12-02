@@ -104,6 +104,41 @@
                     android:text="@string/battery_saver_desc"
                     android:textColor="@color/text_secondary_watch"
                     android:textSize="10sp" />
+
+                <LinearLayout
+                    android:id="@+id/ws_ligne_sync"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingVertical="2dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/sync_interval"
+                        android:textColor="@color/text_watch"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/ws_sync_value"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/accent_watch"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/sync_interval_desc"
+                    android:textColor="@color/text_secondary_watch"
+                    android:textSize="10sp" />
             </LinearLayout>
 
             <TextView

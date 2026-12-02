@@ -158,6 +158,17 @@
     <string name="import_failed">Échec de l\'import : %1$s</string>
     <string name="journal_export">Données exportées</string>
     <string name="journal_import">Données importées</string>
+    <string name="journal_sync_started">Synchronisation demandée (%1$s)</string>
+    <string name="journal_sync_done">Synchronisation terminée : %1$d mesures</string>
+    <string name="journal_sync_failed">Synchronisation impossible : %1$s</string>
+    <string name="journal_sync_count">%1$d mesures</string>
+
+    <!-- Synchronisation -->
+    <string name="sync">Synchroniser</string>
+    <string name="sync_in_progress">Synchronisation avec la montre…</string>
+    <string name="sync_done">Synchronisé : %1$d mesures</string>
+    <string name="sync_done_empty">Déjà à jour</string>
+    <string name="sync_failed">Synchronisation impossible : %1$s</string>
 
     <!-- Sauvegarde Google Drive (facultative) -->
     <string name="drive_title">Sauvegarde Google Drive</string>

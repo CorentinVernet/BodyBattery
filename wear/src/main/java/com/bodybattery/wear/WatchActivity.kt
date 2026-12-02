@@ -99,6 +99,9 @@ class WatchActivity : AppCompatActivity() {
         // "Start" while collection is already running.
         running = serviceEnCours()
         demarrerSiNecessaire()
+        // Opening the screen asks for the newest data: with the automatic sync
+        // every two hours, what is displayed may be from this morning.
+        if (running) CollectionService.requestSyncNow(this, "watch screen")
         handler.removeCallbacks(maj)
         handler.post(maj)
     }

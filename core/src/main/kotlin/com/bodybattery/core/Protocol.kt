@@ -26,6 +26,21 @@ object Protocol {
     const val BLUETOOTH_UUID = "5b0d3c8e-2f4a-4c1b-9a77-8e6f0d2b4c11"
     const val BLUETOOTH_SERVICE_NAME = "BodyBattery"
 
+    /**
+     * Second RFCOMM service, hosted by the **watch**.
+     *
+     * The main channel is opened by the watch, which is what lets it send a
+     * reading whenever it wants. A phone-triggered sync goes the other way, so
+     * the watch also listens here: the phone connects, asks for a sync, and
+     * goes away. Listening costs nothing while it is idle, and it is the only
+     * way to get fresh data on demand without the watch polling the phone.
+     */
+    const val SYNC_UUID = "c41f0a7d-6b22-4f8e-9c3a-1d5b7e904a22"
+    const val SYNC_SERVICE_NAME = "BodyBatterySync"
+
+    /** Type marker of a sync request, sent by the phone on [SYNC_UUID]. */
+    const val TYPE_SYNC = "sync"
+
     /** Ends a request/response exchange on the Bluetooth channel. */
     const val END_OF_BATCH = "END"
 
@@ -57,6 +72,8 @@ fun Reading.toJson(): String {
     o.put("steps", steps)
     o.put("duration", durationS)
     o.put("worn", watchWorn)
+    if (watchBattery in 0..100) o.put("wb", watchBattery)
+    if (syncIntervalMin > 0L) o.put("si", syncIntervalMin)
     if (rr.isNotEmpty()) {
         val a = JSONArray()
         rr.forEach { a.put(it) }
@@ -78,8 +95,57 @@ fun readingFromJson(text: String): Reading? = try {
         steps = o.optInt("steps", 0),
         durationS = o.optDouble("duration", 10.0),
         watchWorn = o.optBoolean("worn", true),
+        watchBattery = o.optInt("wb", -1),
+        syncIntervalMin = o.optLong("si", 0L),
     )
 } catch (e: Exception) {
+    null
+}
+
+/** The phone's answer on the sync channel: what the watch did with the request. */
+data class SyncAck(
+    val accepted: Boolean,
+    /** Readings the watch had waiting when it answered. */
+    val queued: Int = 0,
+    /** Interval the watch is using between two automatic syncs, in minutes. */
+    val intervalMin: Long = 0L,
+    /** Charge of the watch's battery, -1 when unknown. */
+    val watchBattery: Int = -1,
+    val reason: String? = null,
+)
+
+fun syncRequestToJson(): String = JSONObject()
+    .put(Protocol.KEY_TYPE, Protocol.TYPE_SYNC)
+    .put("v", Protocol.VERSION)
+    .toString()
+
+fun syncAckToJson(ack: SyncAck): String {
+    val o = JSONObject()
+    o.put("type", "syncAck")
+    o.put("v", Protocol.VERSION)
+    o.put("accepted", ack.accepted)
+    o.put("queued", ack.queued)
+    o.put("interval", ack.intervalMin)
+    if (ack.watchBattery in 0..100) o.put("wb", ack.watchBattery)
+    if (!ack.reason.isNullOrBlank()) o.put("reason", ack.reason)
+    return o.toString()
+}
+
+/** Parses the watch's answer; null when the line is not one. */
+fun syncAckFromJson(text: String): SyncAck? = try {
+    val o = JSONObject(text)
+    if (o.optString(Protocol.KEY_TYPE) != "syncAck") {
+        null
+    } else {
+        SyncAck(
+            accepted = o.optBoolean("accepted", false),
+            queued = o.optInt("queued", 0),
+            intervalMin = o.optLong("interval", 0L),
+            watchBattery = o.optInt("wb", -1),
+            reason = o.optString("reason").ifBlank { null },
+        )
+    }
+} catch (_: Exception) {
     null
 }
 

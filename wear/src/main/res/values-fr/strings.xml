@@ -34,6 +34,10 @@
     <string name="measurement">Mesure</string>
     <string name="battery_saver">Économie de batterie</string>
     <string name="battery_saver_desc">Moins de mesures : plus d\'autonomie, réaction plus lente.</string>
+    <string name="sync_interval">Synchro</string>
+    <string name="sync_interval_desc">Synchro automatique toutes les 2 h par défaut. Une synchro manuelle fonctionne toujours immédiatement.</string>
+    <string name="interval_minutes">%1$d min</string>
+    <string name="interval_hours">%1$d h</string>
     <string name="phone">Téléphone</string>
     <string name="phone_linked">Lié à ton téléphone</string>
     <string name="phone_not_linked">Pas encore lié</string>

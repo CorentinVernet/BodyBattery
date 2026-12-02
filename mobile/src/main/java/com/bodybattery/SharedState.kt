@@ -9,9 +9,20 @@ import com.bodybattery.core.Reading
 import com.bodybattery.core.Settings
 import com.bodybattery.core.SleepReport
 import com.bodybattery.core.SleepSnapshot
+import com.bodybattery.core.SyncBatch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+
+/** What a sync produced, for the screen and the journal. */
+data class SyncSummary(
+    val trigger: String,
+    val startedAtMs: Long,
+    val durationMs: Long,
+    val readings: Int,
+    val ok: Boolean,
+    val detail: String,
+)
 
 /**
  * State shared between the service (which receives readings) and the UI.
@@ -54,7 +65,36 @@ object SharedState {
         private set
 
     private val listeners = mutableListOf<(BatteryState?) -> Unit>()
+    private val syncListeners = mutableListOf<(SyncSummary) -> Unit>()
     private var stateFile: File? = null
+
+    /** True while the phone is asking the watch for data and waiting for it. */
+    @Volatile
+    var syncInProgress: Boolean = false
+        private set
+
+    /** What asked for the sync in progress, for the logs and the screen. */
+    @Volatile
+    var syncTrigger: String = ""
+        private set
+
+    /** The last finished sync, whatever asked for it. */
+    @Volatile
+    var lastSync: SyncSummary? = null
+        private set
+
+    /** Charge of the watch's own battery, as last reported in a reading. */
+    @Volatile
+    var watchBatteryPercent: Int = -1
+        private set
+
+    private var syncStartedAtMs = 0L
+
+    /** Where the last reading was placed on the phone clock. */
+    private var lastAppliedTMs = 0L
+
+    /** Interval the watch is using, once a reading told us. */
+    private var knownIntervalMin = 0L
 
     /** Serialises the state file: one writer at a time, atomically replaced. */
     private val saveLock = Any()
@@ -110,6 +150,54 @@ object SharedState {
         synchronized(listeners) { listeners.remove(listener) }
     }
 
+    /** Notified once per finished sync, on the thread that finished it. */
+    fun addSyncListener(listener: (SyncSummary) -> Unit) {
+        synchronized(syncListeners) { syncListeners.add(listener) }
+    }
+
+    fun removeSyncListener(listener: (SyncSummary) -> Unit) {
+        synchronized(syncListeners) { syncListeners.remove(listener) }
+    }
+
+    /**
+     * Marks a sync as started.
+     *
+     * @return false when one is already running: a second request is coalesced
+     *         rather than run in parallel, which is what keeps two Bluetooth
+     *         sessions from fighting over the same watch.
+     */
+    @Synchronized
+    fun beginSync(trigger: String): Boolean {
+        if (syncInProgress) {
+            lastMessage = "sync already running ($syncTrigger)"
+            return false
+        }
+        syncInProgress = true
+        syncTrigger = trigger
+        syncStartedAtMs = System.currentTimeMillis()
+        notifyListeners()
+        return true
+    }
+
+    /** Ends the sync in progress and tells the listeners what came out of it. */
+    fun finishSync(detail: String, readings: Int, ok: Boolean) {
+        val started = syncStartedAtMs
+        val summary = SyncSummary(
+            trigger = syncTrigger,
+            startedAtMs = started,
+            durationMs = if (started > 0L) System.currentTimeMillis() - started else 0L,
+            readings = readings,
+            ok = ok,
+            detail = detail,
+        )
+        syncInProgress = false
+        syncTrigger = ""
+        lastSync = summary
+        lastMessage = "sync ${if (ok) "ok" else "failed"}: $detail"
+        synchronized(syncListeners) { syncListeners.toList() }.forEach { it(summary) }
+        notifyListeners()
+    }
+
     /**
      * Applies a night the watch detected and sent once, at waking.
      *
@@ -132,16 +220,63 @@ object SharedState {
         notifyListeners()
     }
 
-    /** Called by the service for every reading received from the watch. */
-    fun onReading(reading: Reading, nowMs: Long) {
-        val newState = engine.add(reading, nowMs)
-        state = newState
+    /**
+     * Applies a batch of readings received from the watch.
+     *
+     * A batch carries everything measured since the last sync — possibly two
+     * hours of readings that arrive within a second. Each one is put back at its
+     * real instant by [SyncBatch], so the engine integrates the true elapsed
+     * time instead of a few milliseconds, and the curve keeps its resolution.
+     *
+     * @return how many readings were actually applied (a replayed batch adds 0).
+     */
+    @Synchronized
+    fun onBatch(batch: List<Reading>, nowMs: Long): Int {
+        if (batch.isEmpty()) return 0
+        val notBefore = maxOf(lastAppliedTMs, state?.updatedAtMs ?: 0L)
+        val placed = SyncBatch.place(batch, nowMs, notBefore)
+        if (placed.isEmpty()) {
+            lastMessage = "batch already applied"
+            return 0
+        }
+        var last: BatteryState? = state
+        placed.forEach { p ->
+            last = engine.add(p.reading, p.tMs)
+            HistoryStore.addPoint(p.tMs, last!!.level)
+        }
+        lastAppliedTMs = placed.last().tMs
+        state = last
         lastReceivedAtMs = nowMs
-        readingsReceived++
-        lastMessage = "reading ${readingsReceived} received (HR ${reading.heartRate.toInt()})"
-        HistoryStore.addPoint(nowMs, newState.level)
+        readingsReceived += placed.size
+        watchBatteryPercent = batch.lastOrNull { it.watchBattery in 0..100 }?.watchBattery
+            ?: watchBatteryPercent
+        learnSyncInterval(batch.lastOrNull { it.syncIntervalMin > 0L }?.syncIntervalMin ?: 0L)
+        lastMessage = "batch of ${placed.size} applied"
         notifyListeners()
         save()
+        return placed.size
+    }
+
+    /**
+     * Keeps the "stale data" threshold above the watch's own sync interval.
+     *
+     * With a two-hourly sync, a five-minute threshold would mark the screen as
+     * stale all day long. The watch sends its interval in each reading, so the
+     * threshold follows it.
+     */
+    private fun learnSyncInterval(minutes: Long) {
+        if (minutes <= 0L || minutes == knownIntervalMin) return
+        knownIntervalMin = minutes
+        preferences?.let {
+            engine.updateSettings(
+                it.settings().copy(staleDataMinutes = (minutes + 15L).toDouble()),
+            )
+        }
+    }
+
+    /** Kept for a single reading: the same path as a batch of one. */
+    fun onReading(reading: Reading, nowMs: Long) {
+        onBatch(listOf(reading), nowMs)
     }
 
     fun report(message: String) {
