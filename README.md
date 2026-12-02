@@ -237,22 +237,59 @@ watch ──reading (JSON, one line)────────────> phone 
 
 ### Cadence
 
+The watch **measures continuously** and **syncs rarely**. Those are two different
+clocks, and the split is what buys the battery life: a burst costs a sensor, a
+sync costs the radio.
+
 | Constant | Value | Role |
 |---|---|---|
 | `BURST_DURATION_S` | 20 s | length of an accelerometer burst (10 Hz) |
 | `TICK_S` | 30 s | cadence of the single service timer |
-| `BURST_INTERVAL_S` | 300 s | gap between bursts while the phone answers |
-| `BURST_INTERVAL_OFFLINE_S` | 300 s | gap between bursts while the phone does not answer |
-| `BURST_INTERVAL_ASLEEP_S` | 420 s | gap between bursts while the watch detects a night |
-| `SEND_INTERVAL_S` | 60 s | gap between sends while the phone answers |
-| `SEND_INTERVAL_OFFLINE_S` | 180 s | gap between sends while the phone does not answer |
-| `SEND_INTERVAL_ASLEEP_S` | 420 s | gap between sends while asleep |
+| `BURST_INTERVAL_S` | 300 s | gap between bursts: one reading every 5 min |
+| `BURST_INTERVAL_ASLEEP_S` | 420 s | gap between bursts at night |
+| `syncIntervalMin` | **120 min** | gap between two automatic syncs, changed in the watch settings (30 min, 1 h, 2 h, 3 h, 6 h) |
+
+Between two syncs the readings pile up in the watch's on-disk queue, and the sync
+pushes them **in one batch**. Nothing is lost when the phone is away: the queue
+holds 10 000 readings and is flushed when the link comes back.
+
+The phone **replays the batch at its real instants** (`SyncBatch`): the newest
+reading is anchored at the arrival, and the older ones are moved back by the
+spacing the watch itself measured. Applying them all at the arrival time would
+collapse two hours into a few milliseconds, and the gauge would miss almost all
+of it. Only *durations* come from the watch; the time base stays the phone's
+clock, as the model requires.
 
 At night the watch dozes: it samples every 7 minutes, but Doze delays its timer,
 so the readings reach the phone **10 to 30 minutes apart**. The phone's engine is
-built to accept that cadence, and so is the waking detector. No night interval may go beyond ten
-minutes: the waking detector calls a waking on two strong movements less than
-ten minutes apart, and a slower cadence would make that rule unreachable.
+built to accept that cadence, and so is the waking detector.
+
+### Syncing on demand
+
+An automatic sync every two hours would leave the screen showing this morning's
+level. Four things override it, and none of them polls anything:
+
+| Trigger | What happens |
+|---|---|
+| The phone's screen opens | if the displayed data is older than two minutes, the phone asks for a sync |
+| The **Sync** button on the phone | same request, whatever the interval |
+| The watch screen opens | the watch syncs as soon as the app comes up |
+| The waking | the night report goes out immediately, then retries at 1, 2, 5, 10, 20 and 30 min if the link was down |
+
+The request travels on a **second RFCOMM service, hosted by the watch**: the main
+channel is opened by the watch (that is what lets it send when it wants), so a
+phone-side request needs its own direction. The watch listens, the phone connects,
+sends one line, reads the answer and hangs up. A listening socket wakes nothing
+while it is idle, which is why it is acceptable on a device whose battery is the
+constraint.
+
+The answer carries the queue size, the interval and the watch's own battery, and
+the phone shows a progress bar while it waits, then a short confirmation. Two
+syncs never run at once: a request that arrives during one is coalesced, and a
+batch that was already applied is recognised and ignored.
+
+Everything is journalled: the trigger, the duration, how many readings arrived,
+the watch battery, and any deferred night retry.
 
 ---
 
@@ -298,6 +335,7 @@ The first version drained the watch battery. The causes found, all fixed:
 | Watch screen | refreshed every 3 s | every 30 s |
 | Bluetooth retry | **unbounded `connect()`** on every send | bounded 8 s, exponential back-off to 10 min |
 | Pending queue | whole file rewritten on every send | at most every 5 min |
+| Radio | one send every 60 s, all day | **one batch every 2 h** (configurable), plus a manual sync when asked |
 | Night data | a sleep state streamed all night | **one report at waking**, sampling slowed to 7 min while asleep |
 | Double send | the timer published an empty window right after every burst | the burst's own publish counts as the last one |
 
@@ -731,7 +769,7 @@ The **heart** parameters are not all in that list: max and resting heart rate co
 from the profile (`Preferences.settings()`), so from Settings if the person
 enters them, otherwise from auto-calibration.
 
-After a change, `.\build.ps1 -Tests` replays the 74 behaviour tests: the gauge
+After a change, `.\build.ps1 -Tests` replays the 82 behaviour tests: the gauge
 rises at night, falls during the day, does not saturate, does not drift, tells a
 good night from a bad one, copes with sparse readings, and works with no
 calibration at all.
@@ -762,6 +800,10 @@ calibration at all.
 
 ## Known limitations
 
+- **The phone only refreshes at the sync interval** (two hours by default) unless
+  something asks for more: opening the screen, the Sync button, opening the watch
+  app. That is the trade the battery win is made of — the watch keeps measuring
+  at full resolution, but the level shown between two syncs is the last known one.
 - **The curve keeps 60 days**, in five-minute buckets. Older points are pruned
   when the app starts; the file is compacted at the same time.
 - **The Drive backup is manual**: no scheduled upload. It is a deliberate

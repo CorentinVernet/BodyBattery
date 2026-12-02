@@ -57,7 +57,7 @@ gradle :core:test :wear:assembleDebug :mobile:assembleDebug
 Versions: AGP 9.0.1, Kotlin 2.2.20, JDK 21 (`jvmToolchain(21)`), `compileSdk` 36,
 `targetSdk` 36, `minSdk` 30, Gradle 9.1.0.
 
-**Before every push:** `gradle :core:test` must pass (currently 74 tests). If you
+**Before every push:** `gradle :core:test` must pass (currently 82 tests). If you
 touch the model, add a test. If you fix a bug found in the journal, replay the
 real data in a test where practical, with **relative offsets only** (no absolute
 dates or clock times), as `SleepTrackerTest` does.
@@ -197,6 +197,18 @@ encode these properties; do not weaken a test to make a change pass.
   of a burst, `onFin` is always called); `BluetoothSocket.connect()` has no
   timeout, so always bound it (8 s) with exponential back-off (30 s to 10 min);
   notification and queue writes throttled to once per 5 min.
+- The watch **measures continuously and syncs rarely**. Every burst queues a
+  reading; a sync pushes the whole queue in one batch (default every two hours,
+  `WatchPreferences.syncIntervalMin`). The radio is what the sync saves, so never
+  slow the bursts down "to save battery" without measuring the effect on the
+  model. A batch is replayed by the phone at its **real instants** (`SyncBatch`):
+  the newest reading is anchored at the arrival and the older ones are moved back
+  by the spacing measured on the watch. Never apply a batch at its arrival time —
+  the engine would integrate milliseconds instead of hours. A manual sync (the
+  phone's button, the phone screen opening, the watch screen opening) always
+  overrides the interval; the night is sent at waking and retried at 1, 2, 5, 10,
+  20 and 30 minutes; two syncs never run at once, and a batch already applied is
+  recognised by its watch timestamps and ignored.
 - Persisted state and protocol JSON are a compatibility surface: additive fields
   only, with defaults on read.
 
@@ -325,9 +337,29 @@ personal data).
   "no night recorded"; it now keys on the duration. The stale threshold follows
   the real night cadence (30 min) and the journal's silence warning is 15 min.
   The Drive sign-in works end to end on the owner's account.
+- Done (sync and autonomy): the watch **measures continuously and syncs rarely**.
+  A burst only queues a reading; a sync (default every 2 h, chosen in the watch
+  settings: 30 min to 6 h) pushes the whole queue in one batch over the radio.
+  The phone replays a batch at its real instants (`SyncBatch`, 8 tests) — the
+  newest anchored at the arrival, the others moved back by the watch's own
+  spacing — and the "stale" threshold follows the interval. Manual sync from the
+  phone (a Sync button, and opening the screen when the data is older than two
+  minutes) and from the watch screen (the collection service handles an
+  `ACTION_SYNC`), through a **second RFCOMM service hosted by the watch**
+  (`SyncServer`): the phone connects, asks, reads an ack carrying the queue size,
+  the interval and the watch's battery. The night report is sent the moment the
+  waking is detected and retried at 1, 2, 5, 10, 20 and 30 minutes if the link
+  was down; a failed sync retries after 5 minutes instead of a whole interval.
+  Two syncs never run at once and an already-applied batch is ignored. Everything
+  is journalled: trigger, duration, count, watch battery, deferred retries.
+  Verified on the devices: scheduled sync, manual sync, batch of 4 applied
+  whole, and the retry path. **Found and fixed there: the newest reading of every
+  batch used to be dropped, because its watch timestamp was compared with the
+  phone clock.**
 - In progress / next: publishing the Google app for everyone (OAuth consent
   screen still in *Testing*: 100 test users; a public release needs the app
   published and, for the sensitive `drive.file` scope, Google's verification).
   The backup is deliberately manual, with no scheduled upload. The curve's
   resolution and retention (5 min / 60 days) are a first choice, open to tuning
-  once a few weeks of data exist.
+  once a few weeks of data exist. The watch's battery life after the sync change
+  has not been measured over a full day yet.
