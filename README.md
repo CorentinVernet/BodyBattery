@@ -756,7 +756,7 @@ Every constant lives in `core/src/main/kotlin/com/bodybattery/core/Settings.kt`:
 
 | Parameter | Effect |
 |---|---|
-| `drainPerHour` | drain rate on an ordinary day |
+| `drainPerHour` | drain rate on an ordinary day (calibrated from real days: 1.2 point/h at the reference strain, about four points an hour of ordinary waking life) |
 | `sleepCharge` | recharge rate during sleep |
 | `referenceActivity` | acceleration standard deviation that counts as "strain 100" (1.5 ≈ walking) |
 | `minSleepQuality`, `minNightCeiling` | lower bounds of sleep quality |
@@ -769,7 +769,7 @@ The **heart** parameters are not all in that list: max and resting heart rate co
 from the profile (`Preferences.settings()`), so from Settings if the person
 enters them, otherwise from auto-calibration.
 
-After a change, `.\build.ps1 -Tests` replays the 82 behaviour tests: the gauge
+After a change, `.\build.ps1 -Tests` replays the 84 behaviour tests: the gauge
 rises at night, falls during the day, does not saturate, does not drift, tells a
 good night from a bad one, copes with sparse readings, and works with no
 calibration at all.
@@ -830,6 +830,20 @@ calibration at all.
   calibrated against one person. They are the three levers to adjust if the gauge
   drains too fast or too slowly. The heart parameters are either learned or
   entered in Settings — nothing is hard-coded.
+- **A day costs about what a night restores.** `drainPerHour` was halved after
+  the first days of real data: at 2.4 the gauge fell by eight points an hour on
+  an ordinary waking day (an acceleration standard deviation around 1 m/s2, which
+  is light activity with walks) and went from 72 % in the morning to 0 % in the
+  early afternoon, while a 7.6 h night only restores about 72 points. At 1.2 the
+  same day costs about 68 points over seventeen waking hours, so an ordinary day
+  ends around 30 % and only a heavy one approaches zero. `sleepCharge` went from
+  0.145 to 0.165 points a minute for the other half of the balance: a night has to
+  give the day back **with a margin**, otherwise a gauge that had emptied stayed
+  empty for days (a 7.6 h night now restores about 80 points). The reachable
+  level is still capped by the night quality, so a short night still ends clearly
+  lower. Three tests lock this down: an ordinary day must not empty the gauge,
+  twelve hours of real effort must cost clearly more, and a short night must stay
+  below a long one.
 - **The journal belongs to one installation**: it is lost if the app is
   uninstalled without a backup.
 

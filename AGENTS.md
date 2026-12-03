@@ -57,7 +57,7 @@ gradle :core:test :wear:assembleDebug :mobile:assembleDebug
 Versions: AGP 9.0.1, Kotlin 2.2.20, JDK 21 (`jvmToolchain(21)`), `compileSdk` 36,
 `targetSdk` 36, `minSdk` 30, Gradle 9.1.0.
 
-**Before every push:** `gradle :core:test` must pass (currently 82 tests). If you
+**Before every push:** `gradle :core:test` must pass (currently 84 tests). If you
 touch the model, add a test. If you fix a bug found in the journal, replay the
 real data in a test where practical, with **relative offsets only** (no absolute
 dates or clock times), as `SleepTrackerTest` does.
@@ -356,10 +356,21 @@ personal data).
   whole, and the retry path. **Found and fixed there: the newest reading of every
   batch used to be dropped, because its watch timestamp was compared with the
   phone clock.**
+- Done (calibration): `drainPerHour` halved, 2.4 → 1.2, after the first days of
+  real data. The gauge was falling by **eight points an hour** on an ordinary
+  waking day (acceleration standard deviation around 1 m/s2, which this model
+  reads as a strain near 65) and went from 72 % in the morning to 0 % in the
+  early afternoon, while a 7.6 h night restores only about 72 points: the day
+  cost twice what the night gave back. Two tests were added and they failed on
+  the old value (10.9 % eight hours into an ordinary day): an ordinary day must
+  not empty the gauge (mid-day > 50, evening > 20 from a full start), and twelve
+  hours of real effort must cost clearly more than light activity. `sleepCharge` also went from 0.145 to 0.165 points a minute, so a night gives the day back with a margin instead of barely covering it (a depleted gauge used to stay empty for days). 84 tests.
 - In progress / next: publishing the Google app for everyone (OAuth consent
   screen still in *Testing*: 100 test users; a public release needs the app
   published and, for the sensitive `drive.file` scope, Google's verification).
   The backup is deliberately manual, with no scheduled upload. The curve's
   resolution and retention (5 min / 60 days) are a first choice, open to tuning
   once a few weeks of data exist. The watch's battery life after the sync change
-  has not been measured over a full day yet.
+  has not been measured over a full day yet. The strain saturates at 100 from
+  brisk walking up: a walk and a run cost the same, which the next calibration
+  round should separate (by raising `referenceActivity`).

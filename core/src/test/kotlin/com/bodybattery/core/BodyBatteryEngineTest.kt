@@ -115,6 +115,76 @@ class MoteurBodyBatteryTest {
     }
 
     @Test
+    fun `a normal waking day does not empty the gauge`() {
+        // Measured on the device: a waking day runs at an acceleration standard
+        // deviation around 1 m/s2 (light activity, with walks), which this model
+        // puts at a strain near 65. At the previous calibration the gauge fell by
+        // eight points an hour and went from 72 % at five in the morning to 0 %
+        // in the early afternoon — for an ordinary day.
+        val engine = BodyBatteryEngine()
+        var t = t0()
+        engine.add(Reading(t, heartRate = 70.0, activity = 0.2), t)
+        // A good night leaves the gauge full: that is the state to defend.
+        engine.restore(100.0, t)
+
+        var midDay = 0.0
+        for (minute in 1..(17 * 60)) {
+            t += 60_000
+            val hour = minute / 60.0
+            val walking = hour in 8.0..8.5 || hour in 12.0..12.5
+            engine.add(
+                Reading(
+                    watchTimeMs = t,
+                    heartRate = if (walking) 100.0 else 80.0,
+                    activity = if (walking) 2.0 else 1.0,
+                ),
+                t,
+            )
+            if (minute == 8 * 60) midDay = engine.state(t).level
+        }
+        val evening = engine.state(t).level
+
+        assertTrue(
+            midDay > 50.0,
+            "eight hours into an ordinary day the gauge must still be usable (got $midDay)",
+        )
+        assertTrue(
+            evening > 20.0,
+            "an ordinary day must leave something for the evening (got $evening)",
+        )
+    }
+
+    @Test
+    fun `a heavy day costs clearly more than an ordinary one`() {
+        // The other half of the calibration: the gauge must still say something
+        // about effort, otherwise "near empty" would have no meaning left.
+        fun twelveHours(activity: Double, heartRate: Double): Double {
+            val engine = BodyBatteryEngine()
+            var t = t0()
+            engine.add(Reading(t, heartRate = 70.0, activity = 0.2), t)
+            engine.restore(100.0, t)
+            repeat(12 * 60) {
+                t += 60_000
+                engine.add(
+                    Reading(watchTimeMs = t, heartRate = heartRate, activity = activity),
+                    t,
+                )
+            }
+            return engine.state(t).level
+        }
+
+        val ordinary = twelveHours(activity = 1.0, heartRate = 80.0)
+        val heavy = twelveHours(activity = 5.0, heartRate = 140.0)
+
+        assertTrue(
+            heavy < ordinary - 15.0,
+            "a real effort must cost clearly more than light activity " +
+                "(ordinary=$ordinary, heavy=$heavy)",
+        )
+        assertTrue(heavy < 40.0, "twelve hours of effort must bring the gauge down (got $heavy)")
+    }
+
+    @Test
     fun `a data gap does not empty the gauge`() {
         val engine = BodyBatteryEngine()
         simuler(engine, t0(), jours = 1.0)
