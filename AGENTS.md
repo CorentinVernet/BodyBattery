@@ -57,7 +57,7 @@ gradle :core:test :wear:assembleDebug :mobile:assembleDebug
 Versions: AGP 9.0.1, Kotlin 2.2.20, JDK 21 (`jvmToolchain(21)`), `compileSdk` 36,
 `targetSdk` 36, `minSdk` 30, Gradle 9.1.0.
 
-**Before every push:** `gradle :core:test` must pass (currently 84 tests). If you
+**Before every push:** `gradle :core:test` must pass (currently 86 tests). If you
 touch the model, add a test. If you fix a bug found in the journal, replay the
 real data in a test where practical, with **relative offsets only** (no absolute
 dates or clock times), as `SleepTrackerTest` does.
@@ -183,7 +183,14 @@ encode these properties; do not weaken a test to make a change pass.
     readings arrive 10 to 30 minutes apart, and a pair "in a row" can be
     unreachable for a whole morning — a real night was closed four hours late,
     with the gauge stuck at 0 % until then;
-  - the report is persisted on the watch until the phone acknowledges it.
+  - the report is persisted on the watch until the phone acknowledges it;
+  - the night **ends when the waking signal started**, never when it was
+    detected: the watch dozes, so the sample that makes a rule fire can be half
+    an hour after the movement that started it. Each rule reports the moment of
+    its own signal — the first of the strong movements, the start of the
+    heart-rate rise, the moment the watch left the wrist. A real night was
+    reported as ten hours for an eight-hour sleep because the end was taken at
+    detection.
 - The phone's own streamed sleep detection (`selfDetectSleep = true`) exists only
   for the model tests; the app must not enable it, or a night would be counted
   twice.
@@ -365,6 +372,16 @@ personal data).
   the old value (10.9 % eight hours into an ordinary day): an ordinary day must
   not empty the gauge (mid-day > 50, evening > 20 from a full start), and twelve
   hours of real effort must cost clearly more than light activity. `sleepCharge` also went from 0.145 to 0.165 points a minute, so a night gives the day back with a margin instead of barely covering it (a depleted gauge used to stay empty for days). 84 tests.
+- Done (night end): a night was reported as 10 h 18 for a sleep the owner woke
+  from at 06:30. The report's end was the **detection** time (08:15), not the
+  moment the waking signal began: the watch dozed, and the sample that made the
+  rule fire came 1 h 45 after the first movement. Each rule now reports its own
+  signal's start (first of the two strong movements, start of the HR rise, wrist
+  removal), with two tests; the report is also flushed immediately instead of
+  waiting for the next two-hourly sync (a regression of the sync work), and the
+  phone journal records the night's start and end plus the activity range of
+  each batch, so the next night can be diagnosed from the journal alone. 86
+  tests.
 - In progress / next: publishing the Google app for everyone (OAuth consent
   screen still in *Testing*: 100 test users; a public release needs the app
   published and, for the sensitive `drive.file` scope, Google's verification).

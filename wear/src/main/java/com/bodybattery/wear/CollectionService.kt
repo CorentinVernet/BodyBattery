@@ -397,12 +397,18 @@ class CollectionService : Service() {
         )
         if (report != null) {
             pendingSleep = report
-            // The night does not wait for the next sync: it is the one thing the
-            // person wants the moment they wake up.
+            // The night does not wait for the next sync, and it must not: the
+            // report is what refills the gauge, and the periodic sync can be two
+            // hours away. A report that could not be delivered is retried on its
+            // own schedule.
             nightRetryAtMs = 0L
             nightRetryStep = 0
             WatchState.lastMessage = "Night recorded"
-            Log.i(TAG, "night recorded: ${"%.1f".format(report.durationHours)} h")
+            Log.i(
+                TAG,
+                "night recorded: ${"%.1f".format(report.durationHours)} h, " +
+                    "ending ${report.endMs}",
+            )
         }
         saveSleepState(force = report != null)
 
@@ -410,8 +416,8 @@ class CollectionService : Service() {
             queue.addLast(reading)
             while (queue.size > MAX_PENDING) queue.removeFirst()
         }
-        if (flush) flushQueue()
-        saveQueue()
+        // A night is the one moment the phone must hear about immediately.
+        if (flush || report != null) flushQueue() else saveQueue()
         updateNotification(reading)
     }
 

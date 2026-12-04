@@ -133,7 +133,16 @@ The watch-side rules (`SleepTracker`):
   10:26 — because the two-in-a-row rule waited for readings 10 minutes apart.
   Those four hours were spent at 0 %, since the recharge only lands at waking;
 - at waking the watch sends the night report and keeps it on disk until the
-  phone acknowledges it.
+  phone acknowledges it. The night **ends when the waking signal started**, not
+  when it was detected: the watch dozes, so the sample that makes a rule fire can
+  be half an hour after the movement that started it. Each rule reports its own
+  signal's beginning — the first of the two strong movements, the start of the
+  heart-rate rise, the removal from the wrist — and the report is sent at once,
+  without waiting for the next sync.
+- **A person awake but lying still cannot be told from a sleeper**: no movement,
+  no heart-rate rise above the waking limit (resting + 22 bpm). The night then
+  runs until the first real movement, which is why the journal records the start
+  and the end of every night, and the activity range of each batch.
 
 While asleep the watch keeps sampling but slows down: a burst and a send every
 five minutes instead of every three and thirty seconds.
@@ -769,7 +778,7 @@ The **heart** parameters are not all in that list: max and resting heart rate co
 from the profile (`Preferences.settings()`), so from Settings if the person
 enters them, otherwise from auto-calibration.
 
-After a change, `.\build.ps1 -Tests` replays the 84 behaviour tests: the gauge
+After a change, `.\build.ps1 -Tests` replays the 86 behaviour tests: the gauge
 rises at night, falls during the day, does not saturate, does not drift, tells a
 good night from a bad one, copes with sparse readings, and works with no
 calibration at all.

@@ -187,24 +187,38 @@ class SleepTracker(private val config: Config = Config()) {
         } else {
             0.0
         }
-        val waking = nightMin >= config.maxNightHours * 60.0 ||
-            veryStrong ||
-            (offWristSinceMs > 0L &&
-                (t - offWristSinceMs) / 60000.0 >= config.offWristWakeMin) ||
-            (elevatedSinceMs > 0L &&
-                (t - elevatedSinceMs) / 60000.0 >= config.wakeHeartRateSustainMin) ||
-            strongRun >= config.wakeStrongRun ||
-            (strongTimes.size >= config.wakeStrongSamples &&
-                strongSpanMin >= config.strongSpanMin)
-        if (!waking) return null
 
+        // When did the waking actually start?
+        //
+        // Not when it was *detected*: the watch dozes, so the sample that makes
+        // the rule fire can be half an hour after the movement that started it.
+        // Each rule therefore reports the moment its own signal began — the
+        // first of the strong movements, the start of the heart-rate rise, the
+        // moment the watch left the wrist. A real night was reported as ten
+        // hours for an eight-hour sleep because the end was taken at detection.
+        val wakingAtMs = when {
+            nightMin >= config.maxNightHours * 60.0 -> t
+            // One walking burst is a waking in itself.
+            veryStrong -> t
+            offWristSinceMs > 0L &&
+                (t - offWristSinceMs) / 60000.0 >= config.offWristWakeMin -> offWristSinceMs
+            elevatedSinceMs > 0L &&
+                (t - elevatedSinceMs) / 60000.0 >= config.wakeHeartRateSustainMin -> elevatedSinceMs
+            strongRun >= config.wakeStrongRun -> strongTimes.firstOrNull() ?: t
+            strongTimes.size >= config.wakeStrongSamples &&
+                strongSpanMin >= config.strongSpanMin -> strongTimes.firstOrNull() ?: t
+            else -> null
+        } ?: return null
+
+        val endMs = wakingAtMs.coerceIn(startMs, t)
         val start = startMs
-        val durationMin = nightMin.coerceIn(0.0, config.maxNightHours * 60.0)
+        val durationMin = ((endMs - start) / 60000.0)
+            .coerceIn(0.0, config.maxNightHours * 60.0)
         reset()
         if (durationMin < config.minNightMin) return null
         return SleepReport(
             startMs = start,
-            endMs = t,
+            endMs = endMs,
             durationMin = durationMin,
             quality = qualityFor(durationMin),
         )

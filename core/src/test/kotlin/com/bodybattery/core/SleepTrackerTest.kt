@@ -147,6 +147,53 @@ class SleepTrackerTest {
      * was only closed at 10:26 — four hours of gauge at 0 %.
      */
     @Test
+    fun `the waking is dated at the first of the two strong movements`() {
+        // The watch dozes: the sample that makes the rule fire can be half an
+        // hour after the movement that started the waking. A real night was
+        // reported as ten hours for an eight-hour sleep for exactly this reason.
+        val tracker = SleepTracker()
+        val minute = openNight(tracker)
+
+        assertNull(tracker.add(sample(minute + 30, 80.0, 1.8)))
+        val report = tracker.add(sample(minute + 50, 85.0, 1.9))
+
+        val night = assertNotNull(report, "two strong movements must wake the night")
+        val firstMovement = base + (minute + 30).toLong() * 60_000L
+        assertEquals(
+            firstMovement,
+            night.endMs,
+            "the night must end at the first movement, not at the detection",
+        )
+        assertTrue(
+            night.durationMin in 95.0..105.0,
+            "the duration must follow the corrected end (got ${night.durationMin} min)",
+        )
+        assertEquals(
+            night.startMs + (night.durationMin * 60_000L).toLong(),
+            night.endMs,
+            "start, end and duration must agree",
+        )
+    }
+
+    @Test
+    fun `a removal from the wrist dates the waking when it was removed`() {
+        val tracker = SleepTracker()
+        val minute = openNight(tracker)
+
+        var report: SleepReport? = null
+        for (offset in 0..25) {
+            report = tracker.add(sample(minute + offset, 0.0, 0.0, worn = false)) ?: report
+        }
+
+        val night = assertNotNull(report, "a long removal must end the night")
+        assertEquals(
+            base + minute.toLong() * 60_000L,
+            night.endMs,
+            "the night must end when the watch left the wrist",
+        )
+    }
+
+    @Test
     fun `one walking burst ends the night at once`() {
         val tracker = SleepTracker()
         val minute = openNight(tracker)

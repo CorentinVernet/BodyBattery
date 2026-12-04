@@ -129,10 +129,14 @@ class BatteryService : Service() {
             onSleep = { report ->
                 // The night is detected on the watch and sent once, at waking.
                 SharedState.applyNight(report)
+                val start = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+                    .format(java.util.Date(report.startMs))
+                val end = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+                    .format(java.util.Date(report.endMs))
                 Journal.log(
                     getString(R.string.journal_night, "%.1f".format(report.durationHours)),
-                    "night %.2f h, quality=%.2f, duration=%.0f min".format(
-                        report.durationHours, report.quality, report.durationMin,
+                    "night %.2f h, quality=%.2f, duration=%.0f min, from %s to %s".format(
+                        report.durationHours, report.quality, report.durationMin, start, end,
                     ),
                 )
                 updateNotification()
@@ -190,6 +194,12 @@ class BatteryService : Service() {
             val now = System.currentTimeMillis()
             val plainDue = now - lastPlainReadingMs >= 5 * 60_000L
             if (plainDue) lastPlainReadingMs = now
+            // The activity range of the batch is what tells a still morning from
+            // a moving one: it is the only way to know, after the fact, whether
+            // the watch saw movement the waking detector missed.
+            val actMax = batch.maxOf { it.activity }
+            val actFirst = batch.first().activity
+            val worn = batch.count { it.watchWorn }
             Journal.log(
                 if (plainDue) {
                     getString(
@@ -203,7 +213,8 @@ class BatteryService : Service() {
                 },
                 "batch of $applied/${batch.size} ($reason) -> level=${"%.2f".format(after.level)} " +
                     "strain=${"%.1f".format(after.strain)} phase=${after.phase} " +
-                    "watchBattery=${SharedState.watchBatteryPercent}",
+                    "act ${"%.2f".format(actFirst)}..${"%.2f".format(actMax)} " +
+                    "worn=$worn/${batch.size} watchBattery=${SharedState.watchBatteryPercent}",
             )
         }
         updateNotification()
