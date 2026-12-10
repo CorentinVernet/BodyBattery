@@ -15,7 +15,7 @@ java {
 dependencies {
     // On Android, org.json is provided by the platform; this dependency only
     // lets the module compile and be tested on its own, with no heavy payload.
-    implementation("org.json:json:20240303")
+    implementation("org.json:json:20260814")
 
     // The algorithm and protocol do not need it, but the apps consuming this
     // module use coroutines: declaring it here prevents a missing dependency.
